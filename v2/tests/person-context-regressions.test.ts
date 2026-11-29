@@ -31,6 +31,11 @@ const cases: Array<[string,string[]]> = [
 ];
 
 describe('contextual names: synthetic positive and negative regressions',()=>{
+  it('recognizes a nested patient salutation as a certain PERSON',()=>{
+    const source='Pat.: Herr Demir, geb. 29.02.1988.';
+    const active=detectPII(source,'auto',false,false).filter(h=>h.confidence!=='review' && ['PERSON','FIRST_NAME','LAST_NAME'].includes(h.kind));
+    expect(active.map(h=>[h.text,h.kind,h.start])).toEqual([['Demir','PERSON',source.indexOf('Demir')]]);
+  });
   it.each(cases)('recognizes only the intended active name spans: %s',(source,expected)=>{
     const raw=scanPersonNames(source);
     for(const hit of raw){
