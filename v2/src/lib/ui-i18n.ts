@@ -31,6 +31,21 @@ export function saveLanguagePreference(preference:LanguagePreference):void{
   } catch { /* Continue to work without persistent storage. */ }
 }
 const ENGLISH:Readonly<Record<string,string>>={
+  "Lokale Pseudonymisierung": "Local pseudonymization",
+  "HTML-App herunterladen": "Download HTML app",
+  "HTML herunterladen": "Download HTML",
+  "Über Anonymat": "About Anonymat",
+  "Info schließen": "Close about",
+  "Projekt & Lizenz": "Project & license",
+  "Anonymat ist ein frei verfügbares, quelloffenes Hilfsmittel zur lokalen Pseudonymisierung. Es benötigt keine Installation und funktioniert als HTML-Datei auch offline.": "Anonymat is a free, open-source tool for local pseudonymization. It requires no installation and works offline as an HTML file.",
+  "Projekt & Quellcode": "Project & source code",
+  "Versionen & Downloads": "Releases & downloads",
+  "Fehler melden": "Report an issue",
+  "Haftung & Verantwortung": "Liability & responsibility",
+  "Die Software wird ohne Gewährleistung für Richtigkeit, Vollständigkeit oder Eignung für einen bestimmten Zweck bereitgestellt. Eine Haftung wird im gesetzlich zulässigen Umfang ausgeschlossen.": "The software is provided without warranty of accuracy, completeness or fitness for a particular purpose. Liability is excluded to the extent permitted by law.",
+  "Pseudonymisierung ist keine garantierte Anonymisierung. Prüfe den gesamten Ergebnistext vor jeder Weitergabe. Du bist selbst für den rechtmäßigen Umgang mit personenbezogenen Daten und die Auswahl externer Dienste verantwortlich.": "Pseudonymization does not guarantee anonymity. Review the entire result before sharing it. You are responsible for lawful handling of personal data and for choosing external services.",
+  "Datenschutz & Offline-Nutzung": "Privacy & offline use",
+  "Deine Texte und Zuordnungen werden lokal verarbeitet und nicht an einen Server gesendet. Der HTML-Download enthält ausschließlich die Programmdatei, keine Eingaben, Ersetzungen oder gespeicherten Begriffe.": "Your text and mappings are processed locally and are not sent to a server. The HTML download contains only the application file, never your input, replacements or saved terms.",
   "Anonymat 2.0 · Lokale Pseudonymisierung": "Anonymat 2.0 · Local pseudonymization",
   "Lokal im Browser · ohne Textübertragung": "Runs in your browser · no text transmitted",
   "Wichtiger Hinweis zur Pseudonymisierung": "Important information about pseudonymization",
