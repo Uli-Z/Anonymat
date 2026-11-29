@@ -6,15 +6,31 @@ on:
     paths:
       - .github/workflows/release-alpha.yml
       - RELEASE_NOTES.md
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+concurrency:
+  group: anonymat-alpha-2.1.0-alpha.1
+  cancel-in-progress: true
 
 permissions:
   contents: write
 
 jobs:
   publish:
+    # Only the trusted, same-repository release branch can publish.
+    if: >-
+      github.ref == 'refs/heads/release/2.1.0-alpha.1' ||
+      (github.event_name == 'pull_request' && github.event.number == 16 &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/2.1.0-alpha.1')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
@@ -42,6 +58,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          RELEASE_SHA=$(git rev-parse HEAD)
+          BRANCH_SHA=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/2.1.0-alpha.1" --jq .object.sha)
+          [[ "$RELEASE_SHA" == "$BRANCH_SHA" ]] || { echo "Superseded build; refusing to publish"; exit 1; }
           VERSION=$(node -p "require('./v2/package.json').version")
           [[ "$VERSION" == "2.1.0-alpha.1" ]] || { echo "Unexpected alpha version"; exit 1; }
           cp v2/dist/index.html "anonymat-$VERSION.html"
@@ -50,7 +69,7 @@ jobs:
             exit 0
           fi
           gh release create "v$VERSION" "anonymat-$VERSION.html" \
-            --target "$GITHUB_SHA" \
+            --target "$RELEASE_SHA" \
             --title "Anonymat $VERSION" \
             --notes-file RELEASE_NOTES.md \
             --prerelease --latest=false
