@@ -76,6 +76,7 @@
   let consentDialog: HTMLDialogElement | undefined;
   let reviewDialog: HTMLDialogElement | undefined;
   let consentState = $state<'unknown'|'on'|'off'>('unknown');
+  let memoryReady = $state(false);
   let learnedRules = $state<LearnedRule[]>([]);
   let pendingLearning = $state<LearnedRule[]>([]);
   let copyWarningDialog: HTMLDialogElement | undefined;
@@ -218,8 +219,8 @@
     if(pref==='on'){
       void loadLearnedRules().then(rules=>{
         if(!cancelled)learnedRules=rules;
-      }).catch(()=>{if(!cancelled){consentState='off';memoryFailure();}});
-    }
+      }).catch(()=>{if(!cancelled){consentState='off';memoryFailure();}}).finally(()=>{if(!cancelled)memoryReady=true;});
+    }else memoryReady=true;
     return ()=>{
       cancelled=true;
       window.clearTimeout(reviewPromptTimer);
@@ -362,6 +363,7 @@
       dateOptions:{dateShiftEnabled,offsetDays:dateOffset,numericOrder,defaultReplacementMode:replacementDefault,syntheticSeed}
     };
     void analysisVersion;
+    const ready=memoryReady;
     clearMaskedCopyFeedback();
     // Never reveal an earlier preview after source, rules or settings have changed.
     resultVisible=false;
@@ -380,6 +382,7 @@
     analysisProgress=5;
     analysisError='';
     analysisStatus=t("Analyse wird vorbereitet");
+    if(!ready)return;
     const timer=window.setTimeout(()=>{
       if(workerBusy){
         scanner?.terminate();
@@ -936,7 +939,7 @@
 
     <div class="workflow-viewport">
       <div class="workflow-track" style:transform={'translateY(-'+((workflowStep-1)*100)+'%)'}>
-      <section class="workflow-stage" data-step="1" inert={workflowStep!==1} aria-labelledby="workflow-heading-1">
+      <section class="workflow-stage" data-step="1" inert={workflowStep!==1} aria-hidden={workflowStep!==1} aria-labelledby="workflow-heading-1">
     <div class="step-heading">
       <div class="step-number">1</div>
       <div>
@@ -973,7 +976,7 @@
     </div>
 
       </section>
-      <section class="workflow-stage" data-step="2" inert={workflowStep!==2} aria-labelledby="workflow-heading-2">
+      <section class="workflow-stage" data-step="2" inert={workflowStep!==2} aria-hidden={workflowStep!==2} aria-labelledby="workflow-heading-2">
     <div class="step-heading second-step">
       <div class="step-number">2</div>
       <div>
@@ -1044,7 +1047,7 @@
       </div>
     </section>
       </section>
-      <section class="workflow-stage" data-step="3" inert={workflowStep!==3} aria-labelledby="workflow-heading-3">
+      <section class="workflow-stage" data-step="3" inert={workflowStep!==3} aria-hidden={workflowStep!==3} aria-labelledby="workflow-heading-3">
     <div class="step-heading third-step">
       <div class="step-number">3</div>
       <div>
@@ -1228,7 +1231,7 @@
     </div>
   </dialog>
 
-  <dialog class="settings-dialog about-dialog" bind:this={aboutDialog} aria-labelledby="about-title">
+  <dialog class="about-dialog" bind:this={aboutDialog} aria-labelledby="about-title">
     <div class="settings-header">
       <div><h2 id="about-title">{t("Über Anonymat")}</h2><p>Version {appVersion} · Open Source</p></div>
       <form method="dialog"><button type="submit" class="settings-close" aria-label={t("Info schließen")}>×</button></form>
