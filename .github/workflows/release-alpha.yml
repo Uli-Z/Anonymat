@@ -1,0 +1,56 @@
+name: Publish alpha release
+
+on:
+  push:
+    branches: [release/2.1.0-alpha.1]
+    paths:
+      - .github/workflows/release-alpha.yml
+      - RELEASE_NOTES.md
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Use npm 11 (fix npm 10 peer-resolution crash)
+        run: npm install --global npm@11.21.3 --no-audit --no-fund
+      - name: Verify npm version
+        run: npm --version
+      - name: Generate full offline dictionaries
+        working-directory: v2
+        run: |
+          python3 scripts/generate-city-lexicon.py
+          python3 scripts/generate-ambiguity-lexicon.py
+          python3 scripts/generate-person-street-lexica.py
+      - name: Verify release build
+        working-directory: v2
+        run: |
+          npm install --no-audit --no-fund
+          npm run verify
+          npm run test:e2e
+      - name: Publish alpha single-file HTML
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./v2/package.json').version")
+          [[ "$VERSION" == "2.1.0-alpha.1" ]] || { echo "Unexpected alpha version"; exit 1; }
+          cp v2/dist/index.html "anonymat-$VERSION.html"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Release already exists; no changes made."
+            exit 0
+          fi
+          gh release create "v$VERSION" "anonymat-$VERSION.html" \
+            --target "$GITHUB_SHA" \
+            --title "Anonymat $VERSION" \
+            --notes-file RELEASE_NOTES.md \
+            --prerelease --latest=false
