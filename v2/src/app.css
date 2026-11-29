@@ -534,3 +534,21 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
   .analysis-banner{top:48px}
 }
 @media(prefers-reduced-motion:reduce){.workflow-track{transition:none}}
+
+/* Versioned offline download and compact About access. */
+.topbar{position:relative;gap:12px}
+.app-download,.about-trigger{display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;font-size:12px;font-weight:700;border-radius:9px;text-decoration:none;color:#0b6570}
+.app-download{padding:9px 14px;border:1px solid #b8d9d7;background:#edf7f7}
+.app-download:hover,.app-download:focus-visible{background:#dceeed;border-color:#83b9b5}
+.app-download svg,.about-trigger svg{width:17px;height:17px;flex:none}
+.about-trigger{border:0;background:transparent;padding:8px}
+.about-trigger:hover,.about-trigger:focus-visible{background:#edf7f7}
+.topbar-download{position:absolute;left:50%;transform:translateX(-50%)}
+.about-dialog .settings-footer{display:flex;justify-content:flex-end}
+.about-dialog .faq-body p+p{margin-top:10px}
+.about-links{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:12px}
+.about-links a{font-size:12px;font-weight:650;color:#0b6570;text-underline-offset:3px}
+.about-download{margin-top:13px}
+@media(max-width:1100px){.topbar-download{position:static;transform:none;margin-left:auto}.topbar{padding-inline:20px}.topbar-actions{gap:9px}}
+@media(max-width:850px){.topbar-download{display:none}}
+@media(max-width:680px){.topbar{padding-inline:12px;gap:7px}.topbar-actions{gap:4px;flex:none}.brand{min-width:0;gap:7px}.brand-subtitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.brand>div:last-child{min-width:0}.about-trigger{width:38px;height:38px;padding:8px}.about-trigger span{display:none}}
