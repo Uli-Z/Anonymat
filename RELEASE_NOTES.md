@@ -6,6 +6,8 @@ Experimental preview of the new focused three-step workflow. The stable 2.0.1 re
 - **Step-by-step review:** review and copy the pseudonymized result, then explicitly advance to the AI response and restoration view. Return to previous steps without losing the source.
 - **Improved name detection:** strengthened contextual name recognition and ordinary-word filtering, including surname homonyms and standalone Müller.
 - **Regression coverage:** 21 contextual detection cases plus desktop and mobile browser workflow tests.
+- **One-click HTML download:** download the exact running build from the desktop header or About dialog, without copying any current text, mappings or browser-stored data.
+- **About dialog:** current build version, source code, release and license links, privacy information and liability notice in German and English.
 - **Documentation:** updated README, workflow illustration and standalone offline usage instructions.
 - **Build reliability:** npm 11 is explicitly configured to avoid npm 10 dependency resolver crashes.
 
