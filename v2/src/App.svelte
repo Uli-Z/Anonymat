@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ChangeDesc } from '@codemirror/state';
   import { onMount, tick } from 'svelte';
+  import { version as appVersion } from '../package.json';
   import { browserLanguages, loadLanguagePreference, resolveLanguage, saveLanguagePreference, translate, translateDiagnostic, type LanguagePreference } from './lib/ui-i18n';
   import MarkedEditor from './components/MarkedEditor.svelte';
   import { KIND_LABELS, sameTerm, overlaps as spansOverlap, type Finding, type Kind, type DetectionSettings } from './lib/detect-types';
@@ -64,6 +65,14 @@
   }
   let settingsDialog: HTMLDialogElement | undefined;
   let faqDialog: HTMLDialogElement | undefined;
+  let aboutDialog: HTMLDialogElement | undefined;
+  // Download the original static HTML, never serialize the live DOM or current document.
+  const downloadUrl = new URL(window.location.href);
+  downloadUrl.search = '';
+  downloadUrl.hash = '';
+  const downloadName = `anonymat-${appVersion}.html`;
+  const repositoryUrl = 'https://github.com/Uli-Z/Anonymat';
+  function openAbout():void{quickAction=null;menu=null;aboutDialog?.showModal();}
   let consentDialog: HTMLDialogElement | undefined;
   let reviewDialog: HTMLDialogElement | undefined;
   let consentState = $state<'unknown'|'on'|'off'>('unknown');
@@ -269,7 +278,7 @@
     // Do not interrupt typing while CodeMirror is still receiving input.
     reviewPromptTimer=window.setTimeout(()=>{
       if(reviewPromptHandled||isAnalyzing||latestJob!==jobId||!source.trim())return;
-      if(consentDialog?.open||settingsDialog?.open||findingsDialog?.open)return;
+      if(consentDialog?.open||settingsDialog?.open||findingsDialog?.open||aboutDialog?.open||faqDialog?.open)return;
       reviewPromptHandled=true;
       reviewDialog?.showModal();
     },900);
@@ -817,7 +826,7 @@
 </script>
 
 <svelte:head>
-  <title>{t('Anonymat 2.0 · Lokale Pseudonymisierung')}</title>
+  <title>Anonymat {appVersion} · {t('Lokale Pseudonymisierung')}</title>
   <meta name="description" content={t('Anonymat 2.0 – Texte lokal pseudonymisieren und wiederherstellen. Offline und ohne Datenübertragung.')} />
 </svelte:head>
 
@@ -879,13 +888,22 @@
         <div class="brand-subtitle">{t("Lokal im Browser · ohne Textübertragung")}</div>
       </div>
     </div>
+    {#if import.meta.env.PROD}
+      <a class="app-download topbar-download" href={downloadUrl.href} download={downloadName} aria-label={t("HTML-App herunterladen")} title={t("HTML-App herunterladen")}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+        <span>{t("HTML herunterladen")}</span>
+      </a>
+    {/if}
     <div class="topbar-actions">
       <button class="faq-trigger" type="button" onclick={() => {quickAction=null;menu=null;faqDialog?.showModal();}}>{t("Hilfe & FAQ")}</button>
       <button class="settings-trigger" type="button" onclick={() => settingsDialog?.showModal()} aria-label={t("Einstellungen öffnen")}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="4"/></svg>
         <span>{t("Einstellungen")}</span>
       </button>
-      <a class="github-link" href="https://github.com/Uli-Z/Anonymat" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+      <button class="about-trigger" type="button" onclick={openAbout} aria-label={t("Über Anonymat")} title={t("Über Anonymat")}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/></svg>
+        <span>{t("Über Anonymat")}</span>
+      </button>
     </div>
   </header>
 
@@ -1072,7 +1090,7 @@
     {#if notice}<div class="toast workflow-toast" role="status">{t(notice)}</div>{/if}
   </main>
 
-  <footer class="site-footer"><span>Anonymat 2.0 Alpha · Open Source</span><span>{t("Automatische Erkennung ist nicht vollständig – vor Weitergabe prüfen.")}</span></footer>
+  <footer class="site-footer"><span>Anonymat {appVersion} · Open Source</span><span>{t("Automatische Erkennung ist nicht vollständig – vor Weitergabe prüfen.")}</span></footer>
 
       <dialog class="findings-dialog" bind:this={findingsDialog} aria-labelledby="findings-title">
         <div class="panel-heading">
@@ -1208,6 +1226,38 @@
       <button type="button" class="secondary-button" disabled={learningBusy} onclick={() => {void enableMemory(false);}}>{t("Nur diesen Text")}</button>
       <button type="button" class="primary-button" disabled={learningBusy} onclick={() => {void enableMemory(true);}}>{learningBusy?t("Wird gespeichert…"):t("Lokales Gedächtnis aktivieren")}</button>
     </div>
+  </dialog>
+
+  <dialog class="settings-dialog about-dialog" bind:this={aboutDialog} aria-labelledby="about-title">
+    <div class="settings-header">
+      <div><h2 id="about-title">{t("Über Anonymat")}</h2><p>Version {appVersion} · Open Source</p></div>
+      <form method="dialog"><button type="submit" class="settings-close" aria-label={t("Info schließen")}>×</button></form>
+    </div>
+    <div class="settings-body faq-body">
+      <section>
+        <h3>{t("Projekt & Lizenz")}</h3>
+        <p>{t("Anonymat ist ein frei verfügbares, quelloffenes Hilfsmittel zur lokalen Pseudonymisierung. Es benötigt keine Installation und funktioniert als HTML-Datei auch offline.")}</p>
+        <div class="about-links">
+          <a href={repositoryUrl} target="_blank" rel="noopener noreferrer">GitHub · {t("Projekt & Quellcode")} ↗</a>
+          <a href={repositoryUrl+'/releases'} target="_blank" rel="noopener noreferrer">{t("Versionen & Downloads")} ↗</a>
+          <a href={repositoryUrl+'/blob/main/LICENSE'} target="_blank" rel="noopener noreferrer">GPL-3.0 ↗</a>
+          <a href={repositoryUrl+'/issues'} target="_blank" rel="noopener noreferrer">{t("Fehler melden")} ↗</a>
+        </div>
+      </section>
+      <section>
+        <h3>{t("Haftung & Verantwortung")}</h3>
+        <p>{t("Die Software wird ohne Gewährleistung für Richtigkeit, Vollständigkeit oder Eignung für einen bestimmten Zweck bereitgestellt. Eine Haftung wird im gesetzlich zulässigen Umfang ausgeschlossen.")}</p>
+        <p>{t("Pseudonymisierung ist keine garantierte Anonymisierung. Prüfe den gesamten Ergebnistext vor jeder Weitergabe. Du bist selbst für den rechtmäßigen Umgang mit personenbezogenen Daten und die Auswahl externer Dienste verantwortlich.")}</p>
+      </section>
+      <section>
+        <h3>{t("Datenschutz & Offline-Nutzung")}</h3>
+        <p>{t("Deine Texte und Zuordnungen werden lokal verarbeitet und nicht an einen Server gesendet. Der HTML-Download enthält ausschließlich die Programmdatei, keine Eingaben, Ersetzungen oder gespeicherten Begriffe.")}</p>
+        {#if import.meta.env.PROD}
+          <a class="app-download about-download" href={downloadUrl.href} download={downloadName}>{t("HTML-App herunterladen")} · {appVersion}</a>
+        {/if}
+      </section>
+    </div>
+    <div class="settings-footer"><form method="dialog"><button type="submit" class="primary-button">{t("Schließen")}</button></form></div>
   </dialog>
 
   <dialog class="faq-dialog" bind:this={faqDialog} aria-labelledby="faq-title">
