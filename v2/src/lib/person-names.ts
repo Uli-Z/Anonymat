@@ -50,10 +50,11 @@ export const bundledGivenNameCount=givenNames.length;
 export const bundledFamilyNameCount=familyNames.length;
 
 // One title grammar handles ordinary, abbreviated, chained and glued forms.
+// Lookahead keeps a second salutation visible after a blocked token (e.g. Pat.: Herr Demir).
 const title = String.raw`(?:Herr(?:n|en)?|Frau|Fräulein|Familie|Patient(?:in|en)?|Pat\.|Hr\.?|Fr\.?|Dr\.|Prof\.|PD|OA\.?|OÄ\.?)`;
 const separator = String.raw`(?:${horizontal}*:${horizontal}*|${horizontal}+|(?=\p{Lu}))`;
 const academicTitle = String.raw`(?:Dr\.|Prof\.|PD|med\.|dent\.|OA\.?|OÄ\.?)`;
-const salutation = new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}_])(${title}${separator}(?:${academicTitle}${horizontal}*)*)(${namePart})(?:(${horizontal}+)(${namePart}))?`, 'gu');
+const salutation = new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}_])(?=(${title}${separator}(?:${academicTitle}${horizontal}*)*)(${namePart})(?:(${horizontal}+)(${namePart}))?)`, 'gu');
 const labeledName = new RegExp(String.raw`\b(Name|Kontaktperson|Ansprechpartner(?:in)?|Unterschrift von|Patientenname|Vorname|Nachname|Familienname)${horizontal}*[:=]${horizontal}*(${nameWord})(?:(${horizontal}+)(${namePart}))?`, 'gu');
 // Lookahead permits overlapping pairs: "Heute Anna Müller" must still scan Anna Müller.
 const twoNames = new RegExp(String.raw`(?<![\p{L}\p{M}])(?=(${nameWord})(${horizontal}+)(${namePart})(?![\p{L}\p{M}]))`, 'gu');
