@@ -357,9 +357,11 @@ test('copy stays visible while reviewing long output and confirms only successfu
   const button=page.getByRole('button',{name:'Text kopieren',exact:true});
   await page.locator('.preview').evaluate(pane=>{pane.scrollTop=pane.scrollHeight;});
   await expect(button).toBeInViewport();
-  const bounds=await button.boundingBox();
-  expect(bounds!.y).toBeGreaterThanOrEqual(0);
-  expect(bounds!.y+bounds!.height).toBeLessThan(740);
+  // Wait for the step transition to finish before measuring the toolbar.
+  await expect.poll(async()=>{
+    const bounds=await button.boundingBox();
+    return !!bounds && bounds.y>=0 && bounds.y+bounds.height<=740;
+  }).toBe(true);
   await button.click();
   await expect(page.getByText('Pseudonymisierter Text in die Zwischenablage kopiert.')).toBeVisible();
   await expect(button).toContainText('Kopiert!');
