@@ -71,6 +71,7 @@
     if(!source && !reply && !exportSnapshot)return;
     quickAction=null;menu=null;
     resetDialog?.showModal();
+    resetDialog?.querySelector<HTMLButtonElement>('.reset-cancel-button')?.focus();
   }
   function confirmReset():void{
     resetDialog?.close();
@@ -1251,7 +1252,7 @@
       <p>{t("Dauerhaft gelernte Begriffe und gespeicherte Voreinstellungen bleiben erhalten.")}</p>
     </div>
     <div class="review-actions">
-      <form method="dialog"><button type="submit" class="secondary-button" autofocus>{t("Abbrechen")}</button></form>
+      <form method="dialog"><button type="submit" class="secondary-button reset-cancel-button">{t("Abbrechen")}</button></form>
       <button type="button" class="reset-confirm-button" onclick={confirmReset}>{t("Verwerfen und neu beginnen")}</button>
     </div>
   </dialog>
