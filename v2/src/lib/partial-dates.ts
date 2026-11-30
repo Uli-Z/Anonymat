@@ -54,7 +54,8 @@ const scanners=[
   {kind:'numeric-month-year',re:new RegExp(left+'(?<body>\\d{1,2}[./]\\d{4}|\\d{4}[-/]\\d{1,2})'+right,'gu')},
   {kind:'context-month',re:new RegExp(left+'(?:im|in|en|durante|в)\\s+(?<body>[\\p{L}]{3,}\\.?)'+right,'giu')},
   {kind:'context-day',re:new RegExp(left+'(?:am|on\\s+the|le|el)\\s+(?<body>\\d{1,2}(?:st|nd|rd|th)?\\.?)'+right,'giu')},
-  {kind:'context-year',re:new RegExp(left+'(?:im\\s+Jahr|in|en|durante\\s+el\\s+año)\\s+(?<body>\\d{4})'+right,'giu')}
+  {kind:'context-year',re:new RegExp(left+'(?:в|с|до)\\s+(?<body>\\d{4})(?=\\s+г(?:оду|ода|од|\\.)(?![\\p{L}\\p{N}]))','giu')},
+  {kind:'context-year',re:new RegExp(left+'(?:im\\s+Jahr|Jahr|in|year|en|année|año|durante\\s+el\\s+año)\\s+(?<body>\\d{4})'+right,'giu')}
 ] as const;
 function monthInfo(raw:string,hint?:DateLanguage):MonthInfo|null{
   const found=aliases.get(clean(raw))??[];
@@ -120,7 +121,7 @@ function getParsed(
   if(kind==='context-year'){
     const year=+full;
     if(year<1000||year>9999||nonCalendarNumericContext(source,start,start+full.length))return null;
-    if(/^\s+(?:patients?|people|personnes?|personas?|Einwohner|Patienten|человек|пациентов)\b/iu.test(source.slice(start+full.length)))return null;
+    if(/^\s+(?:patients?|people|personnes?|personas?|Einwohner|Patienten|человек|пациентов)(?![\p{L}\p{N}])/iu.test(source.slice(start+full.length)))return null;
     return {...base,precision:'year-only',style:'year-only',year,month:0};
   }
   if(kind==='context-day'){
@@ -213,7 +214,7 @@ export function scanPartialDates(source:string,options:PartialDateOptions={}):Pa
     if(!valid){endpoint.precision='ambiguous';endpoint.reason='Mehrdeutiger Datumsbereich';}
     proposals.push({...endpoint,start,end,text,day,padDay:tail[1].startsWith('0'),precision:valid?'day-month':'ambiguous'});
   }
-  proposals.sort((a,b)=>a.start-b.start||(b.end-b.start)-(a.end-a.start));
+  proposals.sort((a,b)=>a.start-b.start||(b.end-b.start)-(a.end-a.start)||Number(b.precision==='day-month'||b.precision==='ambiguous')-Number(a.precision==='day-month'||a.precision==='ambiguous'));
   const kept:PartialMatch[]=[];
   for(const hit of proposals){
     if(!kept.some(other=>hit.start<other.end&&other.start<hit.end))kept.push(hit);
