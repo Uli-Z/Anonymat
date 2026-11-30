@@ -96,7 +96,7 @@
   let learningBusy = $state(false);
   let reviewPromptHandled = false;
   let reviewPromptTimer: number | undefined;
-  let markedEditor: MarkedEditor | undefined;
+  let markedEditor = $state<MarkedEditor | undefined>(undefined);
   let findingsDialog: HTMLDialogElement | undefined;
   let resultVisible = $state(false);
   let workflowStep = $state<1|2|3>(1);
