@@ -900,10 +900,7 @@
           <path d="m8.5 12 2.3 2.3 4.8-4.8" stroke-linecap="round"/>
         </svg>
       </div>
-      <div>
-        <div class="brand-name">Anonymat</div>
-        <div class="brand-subtitle">{t("Lokal im Browser · ohne Textübertragung")}</div>
-      </div>
+      <h1 class="brand-name">Anonymat</h1>
     </div>
     {#if import.meta.env.PROD}
       <a class="app-download topbar-download" href={downloadUrl.href} download={downloadName} aria-label={t("HTML-App herunterladen")} title={t("HTML-App herunterladen")}>
@@ -921,18 +918,13 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/></svg>
         <span>{t("Über Anonymat")}</span>
       </button>
+      <button class="reset-button" type="button" onclick={requestReset} aria-label={t("Neuer Text")} title={t("Neuer Text")} disabled={!source && !reply && !exportSnapshot}>↺ <span>{t("Neuer Text")}</span></button>
     </div>
   </header>
 
   <main class="main-content">
-    <div class="page-heading">
-      <div>
-        <h1>{t("Texte pseudonymisieren")}</h1>
-      </div>
-      <button class="reset-button" type="button" onclick={requestReset} aria-label={t("Neuer Text")} title={t("Neuer Text")} disabled={!source && !reply && !exportSnapshot}>↺ <span>{t("Neuer Text")}</span></button>
-    </div>
 
-    {#if isAnalyzing || analysisError}
+    {#if analysisError || (isAnalyzing && workflowStep!==1)}
       <section class="analysis-banner" aria-label={t("Analysefortschritt")} role="status">
         <div class="analysis-banner-content">
           <div>
@@ -980,13 +972,24 @@
         {#key editorGeneration}
         <MarkedEditor bind:this={markedEditor} language={language} value={source} marks={editorMarks} onChange={onSourceChange} onSelect={onSelect} onHit={onHit} onViewportChange={onEditorViewportChange} />
         {/key}
-        <div class="editor-actions">
+        <div class="editor-actions source-actions">
           <button type="button" class="secondary-button" onclick={() => { quickAction=null; menu=null; findingsDialog?.showModal(); }}>
             {#if pendingGroups.length}{t('Vorschläge prüfen')} ({pendingGroups.length}){:else}{t('Ersetzungen anzeigen')} ({groups.length}){/if}
           </button>
-          <button type="button" class="primary-button" onclick={openResult} disabled={!source.trim() || isAnalyzing || !!analysisError}>
-            {t("Pseudonymisierten Text prüfen")} <span aria-hidden="true">↓</span>
-          </button>
+          <div class="analysis-next" class:analyzing={isAnalyzing}>
+            <button type="button" class="primary-button analysis-next-button" onclick={openResult} disabled={!source.trim() || isAnalyzing || !!analysisError} aria-busy={isAnalyzing} title={isAnalyzing?t(analysisStatus):undefined}>
+              {#if isAnalyzing}
+                <span class="analysis-next-fill" aria-hidden="true" style:width={analysisProgress+'%'}></span>
+              {/if}
+              <span class="analysis-next-label">{t("Pseudonymisierten Text prüfen")}</span>
+              <span class="analysis-next-arrow" aria-hidden="true">↓</span>
+            </button>
+            {#if isAnalyzing}
+              <button type="button" class="analysis-next-cancel" onclick={cancelAnalysis} aria-label={t("Abbrechen")} title={t("Abbrechen")}>×</button>
+              <progress class="analysis-next-progress" value={analysisProgress} max="100" aria-label={t("Analysefortschritt")}></progress>
+              <span class="analysis-next-status" role="status">{t(analysisStatus)}</span>
+            {/if}
+          </div>
         </div>
       </section>
     </div>
