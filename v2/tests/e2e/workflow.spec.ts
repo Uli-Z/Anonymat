@@ -42,6 +42,9 @@ for(const viewport of [{width:1280,height:800},{width:390,height:740}]){
     await expect(page.getByRole('button',{name:'Text kopieren'})).toBeInViewport();
     await page.getByRole('button',{name:'Originaltext bearbeiten'}).click();
     await expect(next).toBeInViewport();
+    // CodeMirror virtualizes long documents; the first line is not in the DOM
+    // when the editor restores its previous scroll position at the bottom.
+    await scroller.evaluate(el=>{el.scrollTop=0;});
     await expect(input).toContainText('test@example.org');
     await page.getByRole('button',{name:'Neuer Text'}).click();
     await expect(next).toBeDisabled();
