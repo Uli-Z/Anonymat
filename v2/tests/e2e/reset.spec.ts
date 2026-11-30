@@ -32,7 +32,8 @@ test('new text requires explicit confirmation, cancel and Escape preserve work',
   await reset.click();
   await dialog.getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await expect(dialog).not.toBeVisible();
-  await expect(input).toHaveText('');
+  await expect(input.locator('.cm-placeholder')).toBeVisible();
+  await expect(input).not.toContainText('test@example.org');
   await expect(reply).toHaveValue('');
   await expect(reset).toBeDisabled();
 });
