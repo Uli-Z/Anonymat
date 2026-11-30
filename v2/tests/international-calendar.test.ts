@@ -136,3 +136,32 @@ describe('Non-calendar numeric expressions must not become dates',()=>{
    text:'Le 10 mars 2026 : Hb 10.03 g/dl, TA 120/80, dose 12.03 mg, pH 7.45.',warnings:[],changed:1});
  });
 });
+
+
+describe('Calendar periods without a specific day',()=>{
+ for(const period of ['KW 13/2026','Kalenderwoche 13 im Jahr 2026','week 13 of 2026','semaine 13 de 2026','semana 13 de 2026','13-я неделя 2026','Q1 2026','1. Quartal 2026','1st quarter of 2026','1er trimestre 2026','1-й квартал 2026']){
+  it(period+' is protected but not shifted as a day',()=>{
+   const dates=scanPartialDates(period);
+   expect(dates.map(x=>[x.text,x.precision])).toEqual([[period,'period']]);
+   const masked=mask(period);
+   expect(masked.text).toBe('[DATE_001]');
+   expect(masked.dates).toEqual([]);
+   expect(masked.partialDates).toEqual([]);
+   expect(restoreText(masked.text,masked.mapping).text).toBe(period);
+  });
+ }
+ for(const source of ['10 March 2026','March 10, 2026','10 mars 2026','10 de marzo de 2026','10 марта 2026']){
+  it(source+' can originate in a non-German document',()=>{
+   const masked=mask(source);
+   expect(masked.dates).toHaveLength(1);
+   expect(masked.dates[0].shiftedIso).toBe('2026-04-09');
+   expect(back('9 avril 2026',masked)).toEqual({text:'10 mars 2026',warnings:[],changed:1});
+  });
+ }
+ for(const value of ['The result is 12.03.','Der Wert beträgt 12.03.','Le résultat : 12.03.','Результат: 12.03.']){
+  it('decimal with final punctuation: '+value,()=>{
+   expect(scanPartialDates(value)).toEqual([]);
+   expect(back(value,mask('10.03.2026'))).toEqual({text:value,warnings:[],changed:0});
+  });
+ }
+});
