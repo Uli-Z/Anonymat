@@ -94,7 +94,8 @@ function chooseMonth(word:string,hint:DateLanguage|null,weekday:string|undefined
   if(weekday)options=options.filter(item=>weekdayInfo(weekday,item.language)!==null);
   // Casing is a preference, not evidence that an unambiguous English or
   // Spanish month is invalid. Weekday language takes precedence over casing.
-  return (hint?options.find(item=>item.language===hint):undefined)??options[0]??null;
+  return (hint?options.find(item=>item.language===hint):undefined)??
+    (hint==='fr'?options.find(item=>item.language==='en'):undefined)??options[0]??null;
 }
 function issue(hit:RegExpMatchArray,reason:string):DateIssue{
   const start=hit.index??0;
