@@ -10,14 +10,14 @@ a{color:inherit}
 .brand-mark{width:41px;height:41px;display:grid;place-items:center;background:#0b6570;border-radius:12px;color:#fff}
 .brand-mark svg{width:25px;height:25px}
 .brand-name{font-weight:750;letter-spacing:-.5px;font-size:18px}
-.brand-subtitle{color:#68788a;font-size:12px;margin-top:3px}
+
 .topbar-actions{display:flex;align-items:center;gap:27px}
 .github-link{text-decoration:none;font-size:13px;font-weight:600;color:#354960}
 .github-link:hover{text-decoration:underline}
 .main-content{max-width:1300px;margin:auto;padding:38px clamp(18px,4vw,48px) 44px}
-.page-heading{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:35px}
+
 h1{font-size:clamp(23px,2.5vw,32px);letter-spacing:-1px;line-height:1.18;margin:0 0 10px;font-weight:760}
-.page-heading p{color:#617182;font-size:14px;line-height:1.55;margin:0}
+
 .reset-button{white-space:nowrap;border:1px solid #d9e1e9;border-radius:9px;background:white;color:#3e5166;padding:10px 14px;font-size:13px;font-weight:600}
 .reset-button:hover:not(:disabled){background:#eef4f6}
 .step-heading{display:flex;align-items:center;gap:11px;margin:0 0 15px}
@@ -66,7 +66,7 @@ h1{font-size:clamp(23px,2.5vw,32px);letter-spacing:-1px;line-height:1.18;margin:
 .site-footer{max-width:1300px;margin:auto;padding:0 clamp(18px,4vw,48px) 29px;color:#96a3ae;font-size:11px;display:flex;justify-content:space-between;gap:15px}
 .toast{margin-top:14px;background:#e7f5f0;color:#116b64;padding:12px 16px;border-radius:9px;font-size:12px}
 @media(max-width:900px){.workspace-grid{grid-template-columns:1fr}.findings-body{min-height:100px;max-height:250px}.empty-state{min-height:160px}.source-editor{min-height:250px}}
-@media(max-width:680px){.topbar{padding:0 14px}.brand-subtitle{font-size:10px}.brand-mark{width:34px;height:34px}.topbar-actions{gap:7px}.github-link{display:none}.main-content{padding-top:28px}.page-heading{align-items:flex-start}.page-heading h1{font-size:24px}.reset-button{padding:8px}.reset-button span{display:none}.restore-grid{grid-template-columns:1fr}.site-footer{flex-direction:column}.panel-heading{padding:14px}}
+@media(max-width:680px){.topbar{padding:0 14px}.brand-mark{width:34px;height:34px}.topbar-actions{gap:7px}.github-link{display:none}.main-content{padding-top:28px}.reset-button{padding:8px}.reset-button span{display:none}.restore-grid{grid-template-columns:1fr}.site-footer{flex-direction:column}.panel-heading{padding:14px}}
 
 
 /* Interactive CodeMirror editor: highlights are real text decorations. */
@@ -482,8 +482,8 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
 .app-shell{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
 .app-shell>.topbar{flex:none;height:60px;padding-block:0}
 .main-content{width:100%;flex:1;min-height:0;display:flex;flex-direction:column;margin:0 auto;padding-block:12px 8px;position:relative}
-.page-heading{flex:none;margin-bottom:12px;gap:12px}
-.page-heading h1{margin:0;font-size:clamp(19px,2.4vw,27px)}
+
+
 .workflow-viewport{flex:1;min-height:0;overflow:clip;position:relative}
 .workflow-track{height:100%;display:flex;flex-direction:column;transition:transform .28s ease}
 .workflow-stage{flex:0 0 100%;min-height:0;min-width:0;display:flex;flex-direction:column;gap:8px;overflow:clip}
@@ -513,7 +513,7 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
 @media(max-width:680px){
   .app-shell>.topbar{height:54px}
   .main-content{padding:8px 10px 5px}
-  .page-heading{margin-bottom:8px}
+  
   .workflow-stage{gap:6px}
   .workflow-stage .panel-heading{padding:9px 12px}
   .workflow-stage .editor-actions{padding:8px;gap:6px}
@@ -525,9 +525,9 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
 }
 @media(max-height:540px){
   .app-shell>.topbar{height:44px}
-  .page-heading h1{font-size:17px}
+  
   .main-content{padding-block:4px}
-  .page-heading{margin-bottom:4px}
+  
   .workflow-stage .panel-heading{padding-block:6px}
   .workflow-stage .editor-actions{padding-block:5px}
   .app-shell>.site-footer{display:none}
@@ -551,7 +551,7 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
 .about-download{margin-top:13px}
 @media(max-width:1100px){.topbar-download{position:static;transform:none;margin-left:auto}.topbar{padding-inline:20px}.topbar-actions{gap:9px}}
 @media(max-width:850px){.topbar-download{display:none}}
-@media(max-width:680px){.topbar{padding-inline:12px;gap:7px}.topbar-actions{gap:4px;flex:none}.brand{min-width:0;gap:7px}.brand-subtitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.brand>div:last-child{min-width:0}.about-trigger{width:38px;height:38px;padding:8px}.about-trigger span{display:none}}
+@media(max-width:680px){.topbar{padding-inline:12px;gap:7px}.topbar-actions{gap:4px;flex:none}.brand{min-width:0;gap:7px}.brand>div:last-child{min-width:0}.about-trigger{width:38px;height:38px;padding:8px}.about-trigger span{display:none}}
 
 /* Destructive action is separated from the safe default. */
 .reset-dialog-body{padding-top:18px;padding-bottom:8px}
@@ -560,3 +560,30 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
 .reset-confirm-button:hover{background:#872c2c}
 .reset-confirm-button:focus-visible{outline:2px solid #a43b3b;outline-offset:3px}
 @media(max-width:680px){.reset-dialog .review-actions form{flex:1 1 auto}.reset-dialog .review-actions form button{width:100%}}
+
+/* Stable action geometry: the progress fill belongs to the existing next-step button. */
+.brand-name{margin:0;line-height:1.15;white-space:nowrap}
+.topbar .reset-button{flex:none;line-height:1;min-height:38px}
+.workflow-stage .source-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch}
+.source-actions>button,.analysis-next{min-width:0;min-height:44px}
+.source-actions>button{width:100%;white-space:normal}
+.analysis-next{position:relative;display:flex;min-width:0}
+.analysis-next-button{position:relative;isolation:isolate;overflow:hidden;width:100%;min-height:44px;display:flex;align-items:center;justify-content:center;gap:5px;white-space:normal;line-height:1.25;padding-inline:10px 34px}
+.analysis-next-label,.analysis-next-arrow{position:relative;z-index:1}
+.analysis-next-arrow{flex:none}
+.analysis-next.pending-analysis .analysis-next-button:disabled{opacity:1;background:#deebeb;color:#254e53;border-color:#b9d2d1;cursor:wait}
+.analysis-next-fill{position:absolute;z-index:0;inset:0 auto 0 0;background:#a8d4ce;transition:width .16s linear;pointer-events:none}
+.analysis-next-cancel{position:absolute;z-index:2;right:4px;top:50%;transform:translateY(-50%);width:30px;height:30px;border:0;background:transparent;border-radius:6px;color:#254e53;font-size:21px;line-height:1;padding:0}
+.analysis-next-cancel:hover,.analysis-next-cancel:focus-visible{background:#c2dedb}
+.analysis-next-progress,.analysis-next-status{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+@media(max-width:680px){
+  .topbar .brand{flex:1;min-width:0}
+  .topbar .brand-mark{width:29px;height:29px;flex:none}
+  .topbar .brand-mark svg{width:20px;height:20px}
+  .topbar .brand-name{font-size:16px}
+  .topbar .reset-button{width:36px;padding:0}
+  .topbar .faq-trigger{max-width:72px;white-space:normal;line-height:1.1}
+  .analysis-next-button{font-size:12px;padding-inline:6px 30px;gap:3px}
+  .analysis-next-cancel{right:2px;width:28px;height:32px}
+}
+@media(prefers-reduced-motion:reduce){.analysis-next-fill{transition:none}}
