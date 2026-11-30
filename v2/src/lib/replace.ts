@@ -82,6 +82,9 @@ export function maskText(
   const partialBySpan=new Map(scanPartialDates(source,{numericOrder:dateOptions.numericOrder})
     .map(hit=>[hit.start+':'+hit.end,hit] as const));
   const completeDates=scanDates(source,{numericOrder:dateOptions.numericOrder}).matches;
+  // Shared-month ranges include endpoints whose month/year is inherited from
+  // the other endpoint; parsing their isolated substring would lose context.
+  const completeBySpan=new Map(completeDates.map(hit=>[hit.start+':'+hit.end,hit] as const));
   // In "28.02.-02.03.2025" the year of 28 February is inferable from the
   // complete second date. This keeps independent replacements chronologically
   // consistent across leap days and year boundaries.
@@ -139,7 +142,7 @@ export function maskText(
       (spec?.mode==='shift-date' ||
        (dateOptions.dateShiftEnabled && spec?.mode!== 'token' && spec?.mode!=='custom-token'));
     if(shiftThisDate){
-      const parsed=parseDate(match.text,{numericOrder:dateOptions.numericOrder});
+      const parsed=completeBySpan.get(match.start+':'+match.end)??parseDate(match.text,{numericOrder:dateOptions.numericOrder});
       const offset=dateOptions.offsetDays;
       const validOffset=Number.isSafeInteger(offset) && offset!==0 && Math.abs(offset as number)<=3650;
       const changed=parsed && validOffset ?shiftIsoDay(parsed.iso,offset as number):null;
