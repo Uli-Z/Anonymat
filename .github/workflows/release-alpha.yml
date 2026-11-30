@@ -63,7 +63,7 @@ jobs:
           BRANCH_SHA=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/2.1.0-alpha.1" --jq .object.sha)
           [[ "$RELEASE_SHA" == "$BRANCH_SHA" ]] || { echo "Superseded build; refusing to publish"; exit 1; }
           VERSION=$(node -p "require('./v2/package.json').version")
-          [[ "$VERSION" == "2.1.0-alpha.1" ]] || { echo "Unexpected alpha version"; exit 1; }
+          [[ "$VERSION" == "2.1.0-alpha.2" ]] || { echo "Unexpected alpha version"; exit 1; }
           cp v2/dist/index.html "anonymat-$VERSION.html"
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             echo "Release already exists; no changes made."
