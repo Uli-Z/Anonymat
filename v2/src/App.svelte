@@ -113,6 +113,11 @@
   let enabledKinds = $state<DetectionSettings>({NUMBER:true});
   let analysisVersion = $state(0);
   let isAnalyzing = $state(false);
+  // isAnalyzing also guards stale results during the debounce; only running scans show progress.
+  let scanRunning = $state(false);
+  const ANALYSIS_DEBOUNCE_MS = 500;
+  const PROGRESS_REVEAL_MS = 180;
+  let progressVisible = $state(false);
   let analysisProgress = $state(0);
   let analysisStatus = $state('');
   let analysisError = $state('');
@@ -120,6 +125,13 @@
   let lexiconCounts = $state<{cities:number;cityHomonyms:number;first:number;last:number;streets:number}|null>(null);
   let scanner:Worker|null = null;
   let workerBusy = false;
+  let debounceTimer: number | undefined;
+  let progressTimer: number | undefined;
+  function hideAnalysisProgress():void{
+    window.clearTimeout(progressTimer);
+    scanRunning=false;
+    progressVisible=false;
+  }
   let latestJob = 0;
   let dateOffset = $state(randomDateOffset());
   let numericOrder = $state<NumericDateOrder>('auto');
@@ -341,6 +353,7 @@
         prepared=data.prepared;
         lastScanMs=data.elapsedMs;
         isAnalyzing=false;
+      hideAnalysisProgress();
         analysisError='';
         analysisProgress=100;
         analysisStatus=t("Analyse abgeschlossen");
@@ -350,6 +363,7 @@
         analysisError=t("Die Analyse ist fehlgeschlagen: ")+data.message;
         analysisStatus=t("Analyse fehlgeschlagen");
         isAnalyzing=false;
+      hideAnalysisProgress();
         workerBusy=false;
       }
     };
@@ -357,6 +371,7 @@
       analysisError=t("Die Hintergrundanalyse ist fehlgeschlagen. Bitte erneut starten.");
       analysisStatus=t("Analyse fehlgeschlagen");
       isAnalyzing=false;
+      hideAnalysisProgress();
       workerBusy=false;
       scanner?.terminate();
       scanner=null;
@@ -376,6 +391,10 @@
     };
     void analysisVersion;
     const ready=memoryReady;
+    window.clearTimeout(debounceTimer);
+    hideAnalysisProgress();
+    // Terminate obsolete in-flight scans immediately. Their output must never be shown.
+    if(workerBusy){scanner?.terminate();scanner=null;workerBusy=false;}
     clearMaskedCopyFeedback();
     // Never reveal an earlier preview after source, rules or settings have changed.
     resultVisible=false;
@@ -384,6 +403,7 @@
       reviewed={findings:[],active:[],pending:[],groups:[]};
       prepared={text:'',mapping:[],dates:[],partialDates:[],warnings:[],reviewSpans:[],replacementSpans:[]};
       isAnalyzing=false;
+      hideAnalysisProgress();
       analysisProgress=0;
       analysisStatus='';
       analysisError='';
@@ -395,12 +415,12 @@
     analysisError='';
     analysisStatus=t("Analyse wird vorbereitet");
     if(!ready)return;
-    const timer=window.setTimeout(()=>{
-      if(workerBusy){
-        scanner?.terminate();
-        scanner=null;
-        workerBusy=false;
-      }
+    debounceTimer=window.setTimeout(()=>{
+      if(request.id!==latestJob)return;
+      scanRunning=true;
+      progressTimer=window.setTimeout(()=>{
+        if(request.id===latestJob && scanRunning)progressVisible=true;
+      },PROGRESS_REVEAL_MS);
       try{
         ensureScanner();
         workerBusy=true;
@@ -409,10 +429,11 @@
         analysisError=t("Hintergrundanalyse nicht verfügbar. Es wurde kein Text freigegeben.");
         analysisStatus=t("Analyse fehlgeschlagen");
         isAnalyzing=false;
+      hideAnalysisProgress();
         workerBusy=false;
       }
-    },150);
-    return ()=>window.clearTimeout(timer);
+    },ANALYSIS_DEBOUNCE_MS);
+    return ()=>{window.clearTimeout(debounceTimer);window.clearTimeout(progressTimer);};
   });
 
   function openResult():void{
@@ -423,6 +444,8 @@
 
   function cancelAnalysis():void{
     latestJob++;
+    window.clearTimeout(debounceTimer);
+    hideAnalysisProgress();
     scanner?.terminate();
     scanner=null;
     workerBusy=false;
@@ -924,7 +947,7 @@
 
   <main class="main-content">
 
-    {#if analysisError || (isAnalyzing && workflowStep!==1)}
+    {#if analysisError || (progressVisible && workflowStep!==1)}
       <section class="analysis-banner" aria-label={t("Analysefortschritt")} role="status">
         <div class="analysis-banner-content">
           <div>
@@ -976,9 +999,9 @@
           <button type="button" class="secondary-button" onclick={() => { quickAction=null; menu=null; findingsDialog?.showModal(); }}>
             {#if pendingGroups.length}{t('Vorschläge prüfen')} ({pendingGroups.length}){:else}{t('Ersetzungen anzeigen')} ({groups.length}){/if}
           </button>
-          <div class="analysis-next" class:analyzing={isAnalyzing}>
+          <div class="analysis-next" class:analyzing={progressVisible} class:pending-analysis={isAnalyzing}>
             <button type="button" class="primary-button analysis-next-button" onclick={openResult} disabled={!source.trim() || isAnalyzing || !!analysisError} aria-busy={isAnalyzing} title={isAnalyzing?t(analysisStatus):undefined}>
-              {#if isAnalyzing}
+              {#if progressVisible}
                 <span class="analysis-next-fill" aria-hidden="true" style:width={analysisProgress+'%'}></span>
               {/if}
               <span class="analysis-next-label">{t("Pseudonymisierten Text prüfen")}</span>
@@ -986,8 +1009,10 @@
             </button>
             {#if isAnalyzing}
               <button type="button" class="analysis-next-cancel" onclick={cancelAnalysis} aria-label={t("Abbrechen")} title={t("Abbrechen")}>×</button>
+              {#if progressVisible}
               <progress class="analysis-next-progress" value={analysisProgress} max="100" aria-label={t("Analysefortschritt")}></progress>
               <span class="analysis-next-status" role="status">{t(analysisStatus)}</span>
+              {/if}
             {/if}
           </div>
         </div>
