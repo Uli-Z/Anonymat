@@ -543,7 +543,7 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
 .app-download svg,.about-trigger svg{width:17px;height:17px;flex:none}
 .about-trigger{border:0;background:transparent;padding:8px}
 .about-trigger:hover,.about-trigger:focus-visible{background:#edf7f7}
-.topbar-download{position:absolute;left:50%;transform:translateX(-50%)}
+.topbar-download{position:static;transform:none;margin-left:auto;flex:none}
 .about-dialog .settings-footer{display:flex;justify-content:flex-end}
 .about-dialog .faq-body p+p{margin-top:10px}
 .about-links{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:12px}
@@ -587,3 +587,7 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
   .analysis-next-cancel{right:2px;width:28px;height:32px}
 }
 @media(prefers-reduced-motion:reduce){.analysis-next-fill{transition:none}}
+
+/* Header controls must remain in normal layout flow: the download link may never cover Help. */
+.topbar-actions{flex:none;gap:clamp(6px,1vw,14px)}
+@media(min-width:851px) and (max-width:1200px){.topbar{padding-inline:16px;gap:10px}.topbar-actions{gap:6px}.topbar .reset-button{padding-inline:9px}.topbar-download{padding-inline:10px}}
