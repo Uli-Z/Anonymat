@@ -10,8 +10,8 @@ import {
   type DateLanguage, type NumericDateOrder
 } from './dates';
 
-export type PartialPrecision='day-month'|'month-year'|'month-only'|'day-only'|'year-only'|'ambiguous';
-export type PartialStyle='numeric'|'day-first'|'month-first'|'month-year'|'year-month'|'month-only'|'day-only'|'year-only';
+export type PartialPrecision='day-month'|'month-year'|'month-only'|'day-only'|'year-only'|'period'|'ambiguous';
+export type PartialStyle='numeric'|'day-first'|'month-first'|'month-year'|'year-month'|'month-only'|'day-only'|'year-only'|'period';
 export interface PartialMatch{
   start:number;end:number;text:string;precision:PartialPrecision;
   language:DateLanguage;style:PartialStyle;month:number;day?:number;year?:number;
@@ -46,7 +46,12 @@ aliases.set('setiembre',[{language:'es',month:9,short:false}]);
 aliases.set('sept',[...(aliases.get('sept')??[]),{language:'en',month:9,short:true}]);
 const left='(?<![\\p{L}\\p{N}])',right='(?![\\p{L}\\p{N}])';
 const scanners=[
-  // All patterns require month or day and are excluded if part of a full date.
+  // Explicit calendar weeks and quarters carry a year but not a specific day.
+  // Protect them with a token, never fabricate a day or alter their number.
+  {kind:'period',re:/(?<![\p{L}\p{N}])(?<body>(?:KW|Kalenderwoche|(?:ISO\s+)?week|semaine|semana)\s*(?:[1-9]|[1-4]\d|5[0-3])(?:\s*[/.-]\s*|\s+(?:of|de|im Jahr)\s+|\s+)\d{4})(?![\p{L}\p{N}])/giu},
+  {kind:'period',re:/(?<![\p{L}\p{N}])(?<body>(?:Q[1-4]|[1-4](?:\.|er|st|nd|rd|th|[-–]й|[-–]е)?\s+(?:Quartal|quarter|trimestre|квартал))\s*(?:of\s+|de\s+)?\d{4})(?![\p{L}\p{N}])/giu},
+  {kind:'period',re:/(?<![\p{L}\p{N}])(?<body>(?:[1-9]|[1-4]\d|5[0-3])[-–]я\s+неделя\s+\d{4})(?![\p{L}\p{N}])/giu},
+  // All other patterns require month or day and are excluded if part of a full date.
   {kind:'numeric-day',re:new RegExp(left+'(?<body>\\d{1,2}[./]\\d{1,2}\\.?)'+right,'gu')},
   {kind:'day-text',re:new RegExp(left+'(?<body>\\d{1,2}(?:er|ᵉʳ|st|nd|rd|th|\\.?(?:º|°)|-го|-е|\\.)?\\s+(?:(?:de|of)\\s+)?[\\p{L}]{3,}\\.?)'+right,'giu')},
   {kind:'month-day',re:new RegExp(left+'(?<body>[\\p{L}]{3,}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?)'+right,'giu')},
@@ -79,6 +84,7 @@ function getParsed(
 ):PartialMatch|null{
   const base={start,end:start+full.length,text:full,language:'de' as DateLanguage,
     style:'day-first' as PartialStyle,month:0};
+  if(kind==='period')return {...base,precision:'period',style:'period',year:Number(full.slice(-4))};
   if(kind==='numeric-day'){
     const p=/^(\d{1,2})([./])(\d{1,2})(\.)?$/.exec(full);
     if(!p||!numericContext(source,start,full))return null;
