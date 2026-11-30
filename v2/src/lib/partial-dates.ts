@@ -188,6 +188,7 @@ export function scanPartialDates(source:string,options:PartialDateOptions={}):Pa
     // expression without date context is not sufficient evidence.
     if(scanner.kind==='month-day' && /^may\s/u.test(body) && !numericContext(source,start,body))continue;
     if(scanner.kind==='day-text' && /\bmay$/u.test(body) && /^\s+(?:be|cause|have|occur|lead|affect|develop|need|require|increase|decrease)\b/iu.test(source.slice(end)))continue;
+    if(['numeric-month-year','numeric-day','month-day','day-text','context-year','context-day'].includes(scanner.kind) && /^\s+(?:patients?|people|personnes?|personas?|pacientes?|Patienten|Einwohner|человек|пациентов)(?![\p{L}\p{N}])/iu.test(source.slice(end)))continue;
     const parsed=getParsed(source,scanner.kind,body,start,options);
     if(parsed)proposals.push(parsed);
   }
