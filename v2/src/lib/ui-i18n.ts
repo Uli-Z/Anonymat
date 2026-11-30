@@ -31,6 +31,16 @@ export function saveLanguagePreference(preference:LanguagePreference):void{
   } catch { /* Continue to work without persistent storage. */ }
 }
 const ENGLISH:Readonly<Record<string,string>>={
+  "Neuen Text beginnen?": "Start a new text?",
+  "Der aktuelle Originaltext, alle Markierungen, Ersetzungen und die KI-Antwort werden verworfen. Eine spätere Rückübersetzung dieses Textes ist danach nicht mehr möglich. Dieser Vorgang kann nicht rückgängig gemacht werden.": "The current original text, all highlights, replacements and the AI response will be discarded. Restoring this text later will no longer be possible. This action cannot be undone.",
+  "Dauerhaft gelernte Begriffe und gespeicherte Voreinstellungen bleiben erhalten.": "Saved learned terms and stored preferences will be retained.",
+  "Verwerfen und neu beginnen": "Discard and start over",
+  "Pseudonymisierten Text prüfen": "Review pseudonymized text",
+  "Zum pseudonymisierten Text": "Back to pseudonymized text",
+  "KI-Antwort zurückübersetzen": "Restore AI response",
+  "Bitte den wiederhergestellten Text prüfen.": "Please review the restored text.",
+  "Vorschlag übernommen. Bitte den pseudonymisierten Text prüfen.": "suggestion accepted. Please review the pseudonymized text.",
+  "Vorschläge übernommen. Bitte den pseudonymisierten Text prüfen.": "suggestions accepted. Please review the pseudonymized text.",
   "Lokale Pseudonymisierung": "Local pseudonymization",
   "HTML-App herunterladen": "Download HTML app",
   "HTML herunterladen": "Download HTML",
