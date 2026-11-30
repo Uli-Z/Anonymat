@@ -375,3 +375,28 @@ test('copy stays visible while reviewing long output and confirms only successfu
   await expect(page.getByText('Automatisches Kopieren nicht verfügbar. Bitte Text manuell auswählen.')).toBeVisible();
   await expect(button).not.toContainText('Kopiert!');
 });
+
+
+test('German dates restore in French AI response including ordinal and year crossing',async({page})=>{
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  const settings=page.locator('dialog.settings-dialog');
+  await settings.locator('#date-shift-mode').selectOption('manual');
+  await settings.locator('#date-offset').fill('30');
+  await settings.getByRole('button',{name:'Schließen',exact:true}).click();
+  await page.locator('.cm-content').fill('Aufnahme: 02.03.2026. Kontrolle: 31.12.2026.');
+  await reveal(page);
+  await expect(page.locator('.preview')).toContainText('01.04.2026');
+  await expect(page.locator('.preview')).toContainText('30.01.2027');
+  await page.getByRole('button',{name:'KI-Antwort einfügen'}).click();
+  const reply=page.getByRole('textbox',{name:'KI-Antwort mit Platzhaltern'});
+  await reply.fill('Admission le 1er avril 2026 ; contrôle le 30 janvier 2027 ; examen le 2 février 2027.');
+  await expect(page.locator('.restore-preview')).toHaveText('Admission le 2 mars 2026 ; contrôle le 31 décembre 2026 ; examen le 3 janvier 2027.');
+  await expect(page.locator('[aria-labelledby="restored-title"] .inline-warning')).toHaveCount(0);
+  await reply.fill('Admission le 01/04/2026.');
+  await expect(page.locator('.restore-preview')).toHaveText('Admission le 01/04/2026.');
+  await expect(page.locator('[aria-labelledby="restored-title"] .inline-warning')).toBeVisible();
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  await settings.locator('#reply-date-order').selectOption('DMY');
+  await settings.getByRole('button',{name:'Schließen',exact:true}).click();
+  await expect(page.locator('.restore-preview')).toHaveText('Admission le 02/03/2026.');
+});
