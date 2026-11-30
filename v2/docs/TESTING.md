@@ -23,3 +23,16 @@
 ## Sicherheit
 
 Nur synthetische Daten für Tests verwenden. Keine medizinischen Originaldaten in Repository, Logausgaben oder CI. Änderungen an Ersetzungslogik brauchen mindestens einen Rückübersetzungs- und einen Konflikttest. Auf Fehler *sichtbar hinweisen*, nicht raten. Tests von verschiedenen Sprachen sind Pflicht vor Einführung weiterer Formate.
+
+
+## Sprachübergreifende Datumsabnahme
+
+`tests/multilingual-date-roundtrip.test.ts` prüft den vollständigen Ablauf Erkennen → Verschieben → simulierte anderssprachige Antwort → Rückverschieben → Rückersetzen der übrigen Tokens. Die erwarteten Datumsformen werden unabhängig vom Produktionsformatter vorgegeben.
+
+- Alle zwölf Monate in Deutsch, Englisch, Französisch und Spanisch (48 Einzeltests).
+- Französisches `1er`, Monatsabkürzungen, Unicode-Akzente und geschützte Leerzeichen, englische Ordinalzahlen und ausgeschriebene Wochentage.
+- Schaltjahr, positive/negative Offsets, Jahres- und Jahrhundertwechsel sowie vollständige und unvollständige Angaben.
+- Wiederholte, ausgelassene und neu aus dem Text abgeleitete Kalenderdaten; medizinische Messwerte bleiben unverändert.
+- Mehrdeutige numerische Formate und widersprüchliche Wochentage werden nicht geraten; bei numerischen Formaten kann die Reihenfolge explizit eingestellt werden.
+
+Die Browserabnahme führt zusätzlich eine simulierte französische KI-Antwort mit einem festen Versatz von 30 Tagen durch die tatsächliche Oberfläche. Die Tests simulieren KI-Antworten; sie prüfen keine Übersetzungsqualität und garantieren nicht die Erkennung beliebiger sprachlicher Datumsformulierungen. Relativausdrücke wie „gestern“, Wochen- oder Quartalsangaben sind nicht durch diesen Katalog abgedeckt.
