@@ -353,7 +353,7 @@
         prepared=data.prepared;
         lastScanMs=data.elapsedMs;
         isAnalyzing=false;
-      hideAnalysisProgress();
+        hideAnalysisProgress();
         analysisError='';
         analysisProgress=100;
         analysisStatus=t("Analyse abgeschlossen");
@@ -363,7 +363,7 @@
         analysisError=t("Die Analyse ist fehlgeschlagen: ")+data.message;
         analysisStatus=t("Analyse fehlgeschlagen");
         isAnalyzing=false;
-      hideAnalysisProgress();
+        hideAnalysisProgress();
         workerBusy=false;
       }
     };
@@ -429,7 +429,7 @@
         analysisError=t("Hintergrundanalyse nicht verfügbar. Es wurde kein Text freigegeben.");
         analysisStatus=t("Analyse fehlgeschlagen");
         isAnalyzing=false;
-      hideAnalysisProgress();
+        hideAnalysisProgress();
         workerBusy=false;
       }
     },ANALYSIS_DEBOUNCE_MS);
