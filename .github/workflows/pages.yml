@@ -1,8 +1,12 @@
-name: Deploy Pages
+name: Deploy stable and alpha Pages
 
 on:
   push:
     branches: [main]
+    paths:
+      - .github/workflows/pages.yml
+  release:
+    types: [published, edited, deleted, released, prereleased]
   workflow_dispatch:
 
 permissions:
@@ -11,51 +15,39 @@ permissions:
   id-token: write
 
 concurrency:
-  group: "pages"
-  cancel-in-progress: true
+  group: pages
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
-      - name: Set up Node for Anonymat 2
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Use npm 11 (fix npm 10 peer-resolution crash)
-        run: npm install --global npm@11.21.3 --no-audit --no-fund
-      - name: Verify npm version
-        run: npm --version
-      - name: Generate full European city gazetteer (build-time only)
-        working-directory: v2
-        run: python3 scripts/generate-city-lexicon.py
-      - name: Derive ordinary-word/city homonyms (build time)
-        working-directory: v2
-        run: python3 scripts/generate-ambiguity-lexicon.py
-      - name: Build name and street lexica (offline runtime)
-        working-directory: v2
-        run: python3 scripts/generate-person-street-lexica.py
-      - name: Verify and build Anonymat 2
-        working-directory: v2
-        run: |
-          npm install --no-audit --no-fund
-          npm run verify
-      - name: Prepare Pages site
+      - name: Collect published release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          VERSION=$(node -p "require('./v2/package.json').version")
-          mkdir -p site/v2
-          # Only the current Anonymat release is deployed; historical releases stay in GitHub Releases.
-          cp v2/dist/index.html site/index.html
-          cp v2/dist/index.html site/v2/index.html
-          cp v2/dist/index.html "site/anonymat-$VERSION.html"
-          cp v2/dist/index.html "site/v2/anonymat-$VERSION.html"
-      - name: Upload Pages artifact
+          mkdir -p site/v2 site/alpha
+          STABLE=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease --jq 'select(.isDraft == false and .isPrerelease == false) | .tagName')
+          [[ "$STABLE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "No valid stable release"; exit 1; }
+          STABLE_FILE="anonymat-${STABLE#v}.html"
+          gh release download "$STABLE" --repo "$GITHUB_REPOSITORY" --pattern "$STABLE_FILE" --dir site
+          cp "site/$STABLE_FILE" site/index.html
+          cp "site/$STABLE_FILE" site/v2/index.html
+          cp "site/$STABLE_FILE" "site/v2/$STABLE_FILE"
+
+          ALPHA=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft,isPrerelease,publishedAt --jq '[.[] | select(.isDraft == false and .isPrerelease == true and (.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-alpha(\\.[0-9]+)?$")))] | sort_by(.publishedAt) | last | .tagName // empty')
+          if [[ -n "$ALPHA" ]]; then
+            ALPHA_FILE="anonymat-${ALPHA#v}.html"
+            gh release download "$ALPHA" --repo "$GITHUB_REPOSITORY" --pattern "$ALPHA_FILE" --dir site/alpha
+            cp "site/alpha/$ALPHA_FILE" site/alpha/index.html
+          else
+            cat > site/alpha/index.html <<'HTML'
+          <!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Anonymat Alpha</title><main style="font:16px system-ui;max-width:42rem;margin:4rem auto;padding:1rem"><h1>Anonymat Alpha</h1><p>Es ist noch keine Alpha-Version veröffentlicht. No alpha release is available yet.</p><p><a href="../">Stabile Version / Stable version</a> · <a href="https://github.com/Uli-Z/Anonymat/releases">Releases</a></p></main></html>
+          HTML
+          fi
+          echo "Stable: $STABLE; Alpha: ${ALPHA:-none}"
+      - name: Upload combined Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
