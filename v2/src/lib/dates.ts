@@ -80,8 +80,8 @@ export function nonCalendarNumericContext(source:string,start:number,end:number)
   const after=source.slice(end,end+40);
   if(/[\d][./:]$/u.test(before)||/^[./:]\d/u.test(after))return true;
   if(/(?:^|[^\p{L}\p{N}])(?:v(?:ersion)?|versione|versión|версия|build|release|firmware|ip|ipv4|id|ref|réf|reference|referencia|référence|код|артикул|серия|artikelnummer|fallnummer|patienten-?id|aktenzeichen|bestellnummer|rechnung(?:snummer)?|invoice|account|iban|zip|postal(?:\s+code)?|postcode|plz|phone|tel(?:efon)?|téléphone|teléfono|телефон)\s*[:#№=]?\s*$/iu.test(before))return true;
-  if(/(?:^|[^\p{L}\p{N}])(?:hb|hba1c|ph|inr|crp|na|kreatinin|creatinine|créatinine|glucose|glucosa|глюкоза|гемоглобин|weight|gewicht|poids|peso|вес|dose|dosage|dosis|доза|bp|rr|ta|bd|ад|ratio|quotient|fraction|verhältnis|rapport|relación|отношение|kw|week|semaine|semana|неделя)\s*[:=]?\s*$/iu.test(before))return true;
-  if(/^\s*(?:%|€|\$|£|₽|(?:mmol|mol|mg|mcg|µg|μg|мг|кг|kg|g|ml|mL|мл|dl|l|cm|mm|см|мм|km|km\/h|mmHg|bpm|IU|IE|EUR|USD|GBP|RUB|руб|euros?|dollars?|days?|jours?|días?|дней|дня|Tage|Wochen|weeks?|semaines?|semanas?|hours?|heures?|horas?|часов|лет|patients?|people|personnes?|personas?|pacientes?|Patienten|Einwohner|человек|пациентов)(?![\p{L}\p{N}]))/iu.test(after))return true;
+  if(/(?:^|[^\p{L}\p{N}])(?:hb|hba1c|ph|inr|crp|na|kreatinin|creatinine|créatinine|glucose|glucosa|глюкоза|гемоглобин|weight|gewicht|poids|peso|вес|dose|dosage|dosis|доза|result(?:\s+is)?|value|wert(?:\s+beträgt)?|beträgt|amount|betrag|price|preis|résultat|valeur|resultado|valor|результат|значение|сумма|цена|count|anzahl|total|summe|cantidad|bp|rr|ta|bd|ад|ratio|quotient|fraction|verhältnis|rapport|relación|отношение|kw|week|semaine|semana|неделя)\s*[:=]?\s*$/iu.test(before))return true;
+  if(/^\s*(?:%|€|\$|£|₽|(?:mmol|mol|mg|mcg|µg|μg|мг|кг|kg|g|ml|mL|мл|dl|l|cm|mm|см|мм|km|km\/h|mmHg|bpm|IU|IE|EUR|USD|GBP|RUB|руб|euros?|dollars?|days?|jours?|días?|дней|дня|Tage|Wochen|weeks?|semaines?|semanas?|hours?|heures?|horas?|часов|лет)(?![\p{L}\p{N}]))/iu.test(after))return true;
   return false;
 }
 const SCANNERS=[
