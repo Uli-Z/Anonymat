@@ -36,3 +36,18 @@ Nur synthetische Daten für Tests verwenden. Keine medizinischen Originaldaten i
 - Mehrdeutige numerische Formate und widersprüchliche Wochentage werden nicht geraten; bei numerischen Formaten kann die Reihenfolge explizit eingestellt werden.
 
 Die Browserabnahme führt zusätzlich eine simulierte französische KI-Antwort mit einem festen Versatz von 30 Tagen durch die tatsächliche Oberfläche. Die Tests simulieren KI-Antworten; sie prüfen keine Übersetzungsqualität und garantieren nicht die Erkennung beliebiger sprachlicher Datumsformulierungen. Relativausdrücke wie „gestern“, Wochen- oder Quartalsangaben sind nicht durch diesen Katalog abgedeckt.
+
+
+## Internationale Kalenderdaten und negative Gegenproben
+
+`tests/international-calendar.test.ts` ergänzt die vorherigen 69 Sprachtests um eine unabhängige Matrix für britisches Englisch (Tag–Monat), amerikanisches Englisch (Monat–Tag) und Russisch, je zwölf Monate in numerischer und ausgeschriebener Form. Die Tests verwenden den tatsächlichen Erkennungs-, Ersetzungs- und Rückersetzungsablauf, nicht nur den Parser.
+
+- Russische Monatsnamen in Genitiv/Nominativ, Abkürzungen, Wochentage, Jahreszusätze `г.` und übliche Ordinalformen.
+- ISO-Zeitstempel (nur Kalendertag wird verschoben), Jahr-zuerst-Schreibweisen, ausgeschriebene Datumsformen und eindeutige Wochentagsvalidierung.
+- Verkürzte Bereiche mit gemeinsamem Monat/Jahr sowie ohne Jahr, z. B. `du 4 au 9 avril 2026`, `April 4–9, 2026`, `с 4 по 9 апреля 2026`. Beide Endpunkte werden bei Bedarf ausgeschrieben, damit Monats- und Jahresgrenzen nicht verloren gehen.
+- Explizite Wochen-/Quartalsangaben mit Jahr und andere Teilperioden ohne bestimmten Tag werden als reversible Tokens geschützt, nicht willkürlich auf einen Kalendertag abgebildet.
+- Gegenproben für Labor- und Messwerte, Dosierungen, Währungen, Dezimalzahlen, Brüche, Uhrzeiten, Blutdruck, Versionen, IPs, Kennnummern, Aufzählungen, Patientenzahlen und gewöhnliche Modalverben. Die DATE-Kategorie muss in diesen Fällen leer bleiben; unabhängige NUMBER-/ID-/TIME-Regeln dürfen weiterhin greifen.
+- Relative Angaben wie „vor drei Tagen“, „yesterday“, „il y a 3 jours“, „hace 3 días“ und „3 дня назад“ bleiben unverändert: ohne expliziten Referenzzeitpunkt ist keine sichere Verschiebung möglich. Solche Angaben können indirekt identifizieren und müssen manuell geprüft werden.
+- Mehrdeutige US-/UK-Zahlenformate bleiben unverändert mit Warnhinweis, sofern keine explizite Reihenfolge ausgewählt oder ein eindeutiger Wochentag vorhanden ist. Bei gleichem Tag/Monat kann die Format-Reihenfolge weiterhin mehrdeutig sein.
+
+Nicht jede denkbare natürliche Datumsbeschreibung ist algorithmisch eindeutig. Ausgeschriebene Zahlwörter, Festtage, Jahreszeiten, ungefähre Zeiträume und relative Angaben sind kein garantiert abgedeckter Erkennungskatalog. Die Tests verwenden künstliche Daten und simulierte KI-Antworten; keine personenbezogenen Daten verlassen den Browser.
