@@ -6,6 +6,7 @@ type Style='iso'|'numeric'|'day-first'|'month-first';
 export interface DateMatch{
   start:number;end:number;text:string;iso:string;language:DateLanguage;style:Style;
   separator?:string;padDay?:boolean;padMonth?:boolean;dayDot?:boolean;
+  numericOrder?:'DMY'|'MDY';frenchOrdinal?:boolean;
   monthAbbreviated?:boolean;monthDot?:boolean;yearDigits?:2|4;weekday?:string;weekdayPrefix?:string;
 }
 export interface DateIssue{start:number;end:number;text:string;reason:string}
@@ -62,7 +63,7 @@ const left='(?:(?<![\\p{L}\\p{N}])|(?<=\\b(?:am|vom|bis|seit|geb\\.?)))';
 const right='(?:(?![\\p{L}\\p{N}])|(?=(?:[\\p{L}]{3,}|am|um|im|ab|an|in|zu)(?![\\p{L}\\p{N}])))';
 const SCANNERS=[
   {style:'numeric',re:new RegExp(left+prefix+'(?<body>(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}[./-]\\d{1,2}[./-](?:\\d{4}|\\d{2})))'+right,'giu')},
-  {style:'day-first',re:new RegExp(left+prefix+'(?<body>\\d{1,2}\\.?\\s+(?:de\\s+)?[\\p{L}]+\\.?\\s+(?:de\\s+)?\\d{4})'+right,'giu')},
+  {style:'day-first',re:new RegExp(left+prefix+'(?<body>\\d{1,2}(?:er|st|nd|rd|th|\\.)?\\s+(?:de\\s+)?[\\p{L}\\p{M}]+\\.?\\s+(?:de\\s+)?\\d{4})'+right,'giu')},
   {style:'month-first',re:new RegExp(left+prefix+'(?<body>[\\p{L}]+\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\s*,?\\s+\\d{4})'+right,'giu')}
 ] as const;
 function toIso(y:number,m:number,d:number):string|null{
@@ -90,9 +91,10 @@ function weekdayInfo(word:string,language:DateLanguage):{day:number;short:boolea
 function chooseMonth(word:string,hint:DateLanguage|null,weekday:string|undefined,englishFirst:boolean){
   let options=months.get(clean(word))??[];
   if(englishFirst)options=options.filter(item=>item.language==='en');
-  if(hint)options=options.filter(item=>item.language===hint);
   if(weekday)options=options.filter(item=>weekdayInfo(weekday,item.language)!==null);
-  return options[0]??null;
+  // Casing is a preference, not evidence that an unambiguous English or
+  // Spanish month is invalid. Weekday language takes precedence over casing.
+  return (hint?options.find(item=>item.language===hint):undefined)??options[0]??null;
 }
 function issue(hit:RegExpMatchArray,reason:string):DateIssue{
   const start=hit.index??0;
@@ -102,7 +104,7 @@ function parseCandidate(hit:RegExpMatchArray,style:typeof SCANNERS[number]['styl
   const body=hit.groups?.body??'',weekday=hit.groups?.weekday;
   let iso:string|null=null,language:DateLanguage='de',format:Style='numeric';
   let separator:string|undefined,padDay=false,padMonth=false,dayDot=false,monthAbbreviated=false,monthDot=false;
-  let yearDigits:2|4|undefined;
+  let yearDigits:2|4|undefined,numericOrder:'DMY'|'MDY'|undefined,frenchOrdinal=false;
   if(style==='numeric'){
     const canonical=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(body);
     if(canonical){format='iso';iso=toIso(+canonical[1],+canonical[2],+canonical[3]);}
@@ -123,20 +125,25 @@ function parseCandidate(hit:RegExpMatchArray,style:typeof SCANNERS[number]['styl
         else if(+a<=12&&+b<=12)return issue(hit,'Mehrdeutiges numerisches Datum');
         else return issue(hit,'Ungültiges numerisches Datum');
       }
+      numericOrder=order;
       language=order==='MDY'?'en':'de';
       iso=order==='MDY'?toIso(fullYear,+a,+b):toIso(fullYear,+b,+a);
       padDay=(order==='MDY'?b:a).length===2;
       padMonth=(order==='MDY'?a:b).length===2;
     }
   }else if(style==='day-first'){
-    const p=/^(\d{1,2})(\.)?\s+(?:(de)\s+)?([\p{L}]+\.?)\s+(?:(de)\s+)?(\d{4})$/iu.exec(body);
+    const p=/^(\d{1,2})(er|st|nd|rd|th|\.)?\s+(?:(de)\s+)?([\p{L}\p{M}]+\.?)\s+(?:(de)\s+)?(\d{4})$/iu.exec(body);
     if(!p)return null;
-    const [,day,dot,pre,monthWord,post,year]=p;
+    const [,day,suffix,pre,monthWord,post,year]=p;
+    const dot=suffix==='.';
+    frenchOrdinal=suffix?.toLowerCase()==='er';
     // "mai" is French and "Mai" German; preserve the source language.
-    const hint:DateLanguage|null=(pre||post)?'es':dot?'de':
+    const hint:DateLanguage|null=(pre||post)?'es':frenchOrdinal?'fr':dot?'de':suffix?'en':
       /^[a-zà-ÿ]/u.test(monthWord)?'fr':null;
     const month=chooseMonth(monthWord,hint,weekday,false);
     if(!month)return null;
+    if(frenchOrdinal && (+day!==1 || month.language!=='fr'))return issue(hit,'Ungültiger Kalendertag');
+    if((pre||post) && month.language!=='es')return null;
     language=month.language;format='day-first';dayDot=!!dot;
     monthDot=monthWord.endsWith('.');monthAbbreviated=month.short||monthDot;
     padDay=day.startsWith('0');iso=toIso(+year,month.month,+day);
@@ -150,13 +157,16 @@ function parseCandidate(hit:RegExpMatchArray,style:typeof SCANNERS[number]['styl
   }
   if(!iso)return issue(hit,'Ungültiger Kalendertag');
   if(weekday){
+    if(style==='numeric' && !weekdayInfo(weekday,language)){
+      language=LANGUAGES.find(lang=>weekdayInfo(weekday,lang)!==null)??language;
+    }
     const info=weekdayInfo(weekday,language);
     if(!info||info.day!==weekdayOf(iso))return issue(hit,'Wochentag widerspricht dem Datum');
   }
   const weekdayPrefix=weekday?hit[0].slice(0,hit[0].indexOf(body)):undefined;
   const start=hit.index??0;
   return {start,end:start+hit[0].length,text:hit[0],iso,language,
-    style:format,separator,padDay,padMonth,dayDot,monthAbbreviated,monthDot,yearDigits,weekday,weekdayPrefix};
+    style:format,separator,padDay,padMonth,dayDot,monthAbbreviated,monthDot,yearDigits,numericOrder,frenchOrdinal,weekday,weekdayPrefix};
 }
 export function scanDates(source:string,options:DateOptions={}):DateScan{
   const proposals:(DateMatch|DateIssue)[]=[];
@@ -188,15 +198,17 @@ export function formatLike(iso:string,template:DateMatch):string{
   if(template.style==='iso')body=iso;
   else if(template.style==='numeric'){
     const sep=template.separator??'.';
-    const year=template.yearDigits===2?String(y%100).padStart(2,'0'):String(y);
-    body=template.language==='en'&&sep!=='.'
+    // Outside the two-digit pivot window, expand to four digits so a later
+    // parse cannot silently mistake 2050 for 1950 (or 1949 for 2049).
+    const year=template.yearDigits===2&&y>=1950&&y<=2049?String(y%100).padStart(2,'0'):String(y);
+    body=(template.numericOrder??(template.language==='en'?'MDY':'DMY'))==='MDY'&&sep!=='.'
       ?month+sep+day+sep+year:day+sep+month+sep+year;
   }else{
     let name=(template.monthAbbreviated?SHORT_MONTHS:MONTHS)[template.language][m-1];
     if(template.monthDot)name+='.';
     if(template.style==='month-first')body=name+' '+day+', '+y;
     else if(template.language==='es')body=day+' de '+name+' de '+y;
-    else body=day+(template.dayDot?'.':'')+' '+name+' '+y;
+    else body=day+(template.frenchOrdinal&&d===1?'er':template.dayDot?'.':'')+' '+name+' '+y;
   }
   if(!template.weekday)return body;
   const short=weekdayInfo(template.weekday,template.language)?.short;
