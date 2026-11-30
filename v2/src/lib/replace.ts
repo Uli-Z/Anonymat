@@ -168,7 +168,7 @@ export function maskText(
       }
       if(weekdayNear){
         warnings.push('Unvollständiges Datum "'+match.text+'" mit Wochentag wird nicht verschoben; bitte als Token prüfen.');
-      }else if(partial && ['month-year','month-only','year-only','day-only'].includes(partial.precision)){
+      }else if(partial && ['month-year','month-only','year-only','day-only','period'].includes(partial.precision)){
         warnings.push('"' + match.text + '" enthält keinen bestimmten Kalendertag und wird als Token ersetzt.');
       }else{
         warnings.push('Datum "'+match.text+'" konnte nicht sicher verschoben werden; stattdessen als Token ersetzt.');
