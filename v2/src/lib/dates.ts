@@ -71,7 +71,7 @@ const prefix='(?:(?<weekday>'+weekdayPattern+')\\.?\\s*,?\\s+)?';
 // Do not treat one- or two-letter ID suffixes as a word glued to a date.
 // A missing space after frequent date cues is also accepted (am10.03.2026).
 const left='(?:(?<![\\p{L}\\p{N}])|(?<=\\b(?:am|vom|bis|seit|geb\\.?)))';
-const right='(?:(?![\\p{L}\\p{N}])|(?=T\\d{2}:\\d{2})|(?=(?:wurde|wurden|war|waren|ist|sind|erfolgte|erfolgt|begann|endet|statt|geplant|dabei|Patient(?:in|en)?|Entlassung|Aufnahme|Untersuchung|Kontrolle|Termin|am|um|im|ab|an|in|zu)(?![\\p{L}\\p{N}])))';
+const right='(?:(?![\\p{L}\\p{N}])|(?=T\\d{2}:\\d{2})|(?=г\\.(?![\\p{L}\\p{N}]))|(?=(?:wurde|wurden|war|waren|ist|sind|erfolgte|erfolgt|begann|endet|statt|geplant|dabei|Patient(?:in|en)?|Entlassung|Aufnahme|Untersuchung|Kontrolle|Termin|am|um|im|ab|an|in|zu)(?![\\p{L}\\p{N}])))';
 /** Exclude numeric chains and explicitly non-calendar quantities before parsing.
  * Full isolated date shapes remain recognized; a bare two-part decimal/ratio
  * requires stronger evidence in the partial-date scanner. */
@@ -150,8 +150,7 @@ function parseCandidate(hit:RegExpMatchArray,style:typeof SCANNERS[number]['styl
         if(+a>12&&+b<=12)order='DMY';
         else if(+b>12&&+a<=12)order='MDY';
         else if(+a<=12&&+b<=12){
-          if(+a===+b)order='DMY';
-          else if(weekday){
+          if(weekday){
             const dmy=toIso(fullYear,+b,+a),mdy=toIso(fullYear,+a,+b);
             const days=new Set(LANGUAGES.map(lang=>weekdayInfo(weekday,lang)?.day).filter(day=>day!==undefined));
             const dmyValid=!!dmy&&days.has(weekdayOf(dmy)),mdyValid=!!mdy&&days.has(weekdayOf(mdy));
