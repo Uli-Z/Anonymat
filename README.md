@@ -6,7 +6,9 @@
 
 Anonymat is a local application packaged as a **single, self-contained HTML file**. It runs directly in a modern web browser on virtually any workstation, including Windows, macOS and Linux. No installation, account or server is required. Once downloaded, it also works entirely offline.
 
-**[Open Anonymat in your browser](https://uli-z.github.io/Anonymat/)** · **[Download the offline HTML file](https://github.com/Uli-Z/Anonymat/releases/latest)**
+**[Open the stable version](https://uli-z.github.io/Anonymat/)** · **[Try the alpha version](https://uli-z.github.io/Anonymat/alpha/)** · **[Download the stable offline HTML file](https://github.com/Uli-Z/Anonymat/releases/latest)**
+
+The stable URL serves the latest published stable release; `/alpha/` serves the latest published alpha prerelease (when available). Both channels use the same self-contained HTML files as their corresponding GitHub releases. Alpha versions are experimental and may contain bugs.
 
 ## How it works
 
