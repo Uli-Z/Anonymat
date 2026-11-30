@@ -187,9 +187,9 @@ h1{font-size:clamp(23px,2.5vw,32px);letter-spacing:-1px;line-height:1.18;margin:
 .settings-trigger{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid #dce6e9;background:#fff;color:#355d64;border-radius:9px;font-size:12px;font-weight:700;padding:9px 11px;white-space:nowrap}
 .settings-trigger:hover,.settings-trigger:focus-visible{background:#edf7f7;border-color:#b8d9d7}
 .settings-trigger svg{width:16px;height:16px;flex:none}
-.settings-dialog,.faq-dialog,.about-dialog{width:min(560px,calc(100vw - 28px));max-height:min(760px,calc(100dvh - 28px));margin:auto;padding:0;border:1px solid #dce5e9;border-radius:16px;background:#fff;color:#243647;box-shadow:0 22px 90px rgba(16,38,48,.24);overflow:hidden}
-.settings-dialog[open],.faq-dialog[open],.about-dialog[open]{display:flex;flex-direction:column}
-.settings-dialog::backdrop,.faq-dialog::backdrop,.about-dialog::backdrop{background:rgba(15,32,45,.52)}
+.settings-dialog,.faq-dialog,.about-dialog,.reset-dialog{width:min(560px,calc(100vw - 28px));max-height:min(760px,calc(100dvh - 28px));margin:auto;padding:0;border:1px solid #dce5e9;border-radius:16px;background:#fff;color:#243647;box-shadow:0 22px 90px rgba(16,38,48,.24);overflow:hidden}
+.settings-dialog[open],.faq-dialog[open],.about-dialog[open],.reset-dialog[open]{display:flex;flex-direction:column}
+.settings-dialog::backdrop,.faq-dialog::backdrop,.about-dialog::backdrop,.reset-dialog::backdrop{background:rgba(15,32,45,.52)}
 .settings-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:23px 25px 18px;border-bottom:1px solid #e7edf1;flex-shrink:0}
 .settings-header h2{font-size:21px;letter-spacing:-.5px;margin:0 0 5px}
 .settings-header p{font-size:12px;color:#748595;margin:0}
@@ -237,7 +237,7 @@ h1{font-size:clamp(23px,2.5vw,32px);letter-spacing:-1px;line-height:1.18;margin:
   .selection-default{flex-direction:column;align-items:flex-start;gap:2px}
   .settings-trigger span{display:none}
   .topbar-actions{gap:9px}
-  .settings-dialog,.faq-dialog,.about-dialog{max-height:calc(100dvh - 14px);width:calc(100vw - 14px);border-radius:12px}
+  .settings-dialog,.faq-dialog,.about-dialog,.reset-dialog{max-height:calc(100dvh - 14px);width:calc(100vw - 14px);border-radius:12px}
   .settings-header{padding:18px}
   .settings-body{padding:0 18px}
   .settings-footer{padding:13px 18px}
@@ -552,3 +552,11 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
 @media(max-width:1100px){.topbar-download{position:static;transform:none;margin-left:auto}.topbar{padding-inline:20px}.topbar-actions{gap:9px}}
 @media(max-width:850px){.topbar-download{display:none}}
 @media(max-width:680px){.topbar{padding-inline:12px;gap:7px}.topbar-actions{gap:4px;flex:none}.brand{min-width:0;gap:7px}.brand-subtitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.brand>div:last-child{min-width:0}.about-trigger{width:38px;height:38px;padding:8px}.about-trigger span{display:none}}
+
+/* Destructive action is separated from the safe default. */
+.reset-dialog-body{padding-top:18px;padding-bottom:8px}
+.reset-dialog-body p{margin:0 0 12px;color:#506675;font-size:14px;line-height:1.6}
+.reset-confirm-button{border:1px solid #a43b3b;background:#a43b3b;color:white;border-radius:9px;padding:10px 14px;font-size:13px;font-weight:700}
+.reset-confirm-button:hover{background:#872c2c}
+.reset-confirm-button:focus-visible{outline:2px solid #a43b3b;outline-offset:3px}
+@media(max-width:680px){.reset-dialog .review-actions form{flex:1 1 auto}.reset-dialog .review-actions form button{width:100%}}
