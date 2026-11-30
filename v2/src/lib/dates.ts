@@ -1,5 +1,5 @@
 /** Locale-independent calendar-day shifting. Never use local timestamps or Date.parse. */
-export type DateLanguage='de'|'en'|'fr'|'es';
+export type DateLanguage='de'|'en'|'fr'|'es'|'ru';
 export type NumericDateOrder='auto'|'DMY'|'MDY';
 export interface DateOptions{numericOrder?:NumericDateOrder;restoreDerivedDates?:boolean}
 type Style='iso'|'numeric'|'day-first'|'month-first';
@@ -13,30 +13,34 @@ export interface DateIssue{start:number;end:number;text:string;reason:string}
 export interface DateScan{matches:DateMatch[];issues:DateIssue[]}
 export interface DateReplacement{original:string;shifted:string;shiftedIso:string}
 export interface DateRestoreResult{text:string;warnings:string[];changed:number}
-const LANGUAGES:DateLanguage[]=['de','en','fr','es'];
+const LANGUAGES:DateLanguage[]=['de','en','fr','es','ru'];
 export const MONTHS:Record<DateLanguage,readonly string[]>={
   de:['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'],
   en:['January','February','March','April','May','June','July','August','September','October','November','December'],
   fr:['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'],
-  es:['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre']
+  es:['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'],
+  ru:['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря']
 };
 export const SHORT_MONTHS:Record<DateLanguage,readonly string[]>={
   de:['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'],
   en:['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],
   fr:['janv','févr','mars','avr','mai','juin','juil','août','sept','oct','nov','déc'],
-  es:['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic']
+  es:['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'],
+  ru:['янв','фев','мар','апр','мая','июн','июл','авг','сент','окт','нояб','дек']
 };
 export const WEEKDAYS:Record<DateLanguage,readonly string[]>={
   de:['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'],
   en:['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],
   fr:['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'],
-  es:['domingo','lunes','martes','miércoles','jueves','viernes','sábado']
+  es:['domingo','lunes','martes','miércoles','jueves','viernes','sábado'],
+  ru:['воскресенье','понедельник','вторник','среда','четверг','пятница','суббота']
 };
 export const SHORT_WEEKDAYS:Record<DateLanguage,readonly string[]>={
   de:['So','Mo','Di','Mi','Do','Fr','Sa'],
   en:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],
   fr:['dim','lun','mar','mer','jeu','ven','sam'],
-  es:['dom','lun','mar','mié','jue','vie','sáb']
+  es:['dom','lun','mar','mié','jue','vie','sáb'],
+  ru:['вс','пн','вт','ср','чт','пт','сб']
 };
 function clean(word:string):string{
   return word.replace(/\.$/,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -52,6 +56,12 @@ for(const language of LANGUAGES)MONTHS[language].forEach((full,i)=>{
 });
 months.set('maerz',[{language:'de',month:3,short:false}]);
 months.set('mrz',[{language:'de',month:3,short:true}]);
+export const RUSSIAN_MONTH_FORMS=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+RUSSIAN_MONTH_FORMS.forEach((word,i)=>months.set(clean(word),[{language:'ru',month:i+1,short:false}]));
+months.set('сен',[{language:'ru',month:9,short:true}]);
+months.set('ноя',[{language:'ru',month:11,short:true}]);
+months.set('setiembre',[{language:'es',month:9,short:false}]);
+months.set('sept',[...(months.get('sept')??[]),{language:'en',month:9,short:true}]);
 const weekdayWords=[...new Set(LANGUAGES.flatMap(lang=>[...WEEKDAYS[lang],...SHORT_WEEKDAYS[lang]]))]
   .sort((a,b)=>b.length-a.length);
 const weekdayPattern=weekdayWords.map(word=>word.replace(/[-/\\^$*+?.()|[\]{}]/g,'\\$&')).join('|');
@@ -61,6 +71,18 @@ const prefix='(?:(?<weekday>'+weekdayPattern+')\\.?\\s*,?\\s+)?';
 // A missing space after frequent date cues is also accepted (am10.03.2026).
 const left='(?:(?<![\\p{L}\\p{N}])|(?<=\\b(?:am|vom|bis|seit|geb\\.?)))';
 const right='(?:(?![\\p{L}\\p{N}])|(?=(?:[\\p{L}]{3,}|am|um|im|ab|an|in|zu)(?![\\p{L}\\p{N}])))';
+/** Exclude numeric chains and explicitly non-calendar quantities before parsing.
+ * Full isolated date shapes remain recognized; a bare two-part decimal/ratio
+ * requires stronger evidence in the partial-date scanner. */
+export function nonCalendarNumericContext(source:string,start:number,end:number):boolean{
+  const before=source.slice(Math.max(0,start-48),start);
+  const after=source.slice(end,end+40);
+  if(/[\d][./:]\s*$/u.test(before)||/^[./:]\d/u.test(after))return true;
+  if(/(?:^|[^\p{L}\p{N}])(?:v(?:ersion)?|versione|versión|версия|build|release|firmware|ip|ipv4|id|ref|réf|reference|referencia|référence|код|артикул|серия|artikelnummer|fallnummer|patienten-?id|aktenzeichen|bestellnummer|rechnung(?:snummer)?|invoice|account|iban|zip|postal(?:\s+code)?|postcode|plz|phone|tel(?:efon)?|téléphone|teléfono|телефон)\s*[:#№=]?\s*$/iu.test(before))return true;
+  if(/(?:^|[^\p{L}\p{N}])(?:hb|hba1c|ph|inr|crp|na|kreatinin|creatinine|créatinine|glucose|glucosa|глюкоза|гемоглобин|weight|gewicht|poids|peso|вес|dose|dosage|dosis|доза|bp|rr|ta|bd|ад)\s*[:=]?\s*$/iu.test(before))return true;
+  if(/^\s*(?:%|€|\$|£|₽|(?:mmol|mol|mg|mcg|µg|μg|мг|кг|kg|g|ml|mL|мл|dl|l|cm|mm|см|мм|km|km\/h|mmHg|bpm|IU|IE|EUR|USD|GBP|RUB|руб|euros?|dollars?|days?|jours?|días?|дней|дня|Tage|Wochen|weeks?|semaines?|semanas?|hours?|heures?|horas?|часов|лет)(?![\p{L}\p{N}]))/iu.test(after))return true;
+  return false;
+}
 const SCANNERS=[
   {style:'numeric',re:new RegExp(left+prefix+'(?<body>(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}[./-]\\d{1,2}[./-](?:\\d{4}|\\d{2})))'+right,'giu')},
   {style:'day-first',re:new RegExp(left+prefix+'(?<body>\\d{1,2}(?:er|st|nd|rd|th|\\.)?\\s+(?:de\\s+)?[\\p{L}\\p{M}]+\\.?\\s+(?:de\\s+)?\\d{4})'+right,'giu')},
@@ -123,7 +145,16 @@ function parseCandidate(hit:RegExpMatchArray,style:typeof SCANNERS[number]['styl
       if(order==='auto'){
         if(+a>12&&+b<=12)order='DMY';
         else if(+b>12&&+a<=12)order='MDY';
-        else if(+a<=12&&+b<=12)return issue(hit,'Mehrdeutiges numerisches Datum');
+        else if(+a<=12&&+b<=12){
+          if(+a===+b)order='DMY';
+          else if(weekday){
+            const dmy=toIso(fullYear,+b,+a),mdy=toIso(fullYear,+a,+b);
+            const days=new Set(LANGUAGES.map(lang=>weekdayInfo(weekday,lang)?.day).filter(day=>day!==undefined));
+            const dmyValid=!!dmy&&days.has(weekdayOf(dmy)),mdyValid=!!mdy&&days.has(weekdayOf(mdy));
+            if(dmyValid===mdyValid)return issue(hit,'Mehrdeutiges numerisches Datum');
+            order=dmyValid?'DMY':'MDY';
+          }else return issue(hit,'Mehrdeutiges numerisches Datum');
+        }
         else return issue(hit,'Ungültiges numerisches Datum');
       }
       numericOrder=order;
@@ -172,6 +203,7 @@ function parseCandidate(hit:RegExpMatchArray,style:typeof SCANNERS[number]['styl
 export function scanDates(source:string,options:DateOptions={}):DateScan{
   const proposals:(DateMatch|DateIssue)[]=[];
   for(const scanner of SCANNERS)for(const hit of source.matchAll(scanner.re)){
+    if(scanner.style==='numeric' && nonCalendarNumericContext(source,hit.index??0,(hit.index??0)+hit[0].length))continue;
     const parsed=parseCandidate(hit,scanner.style,options);if(parsed)proposals.push(parsed);
   }
   proposals.sort((a,b)=>a.start-b.start||(b.end-b.start)-(a.end-a.start));
@@ -215,7 +247,7 @@ export function formatLike(iso:string,template:DateMatch):string{
   const short=weekdayInfo(template.weekday,template.language)?.short;
   const name=(short?SHORT_WEEKDAYS:WEEKDAYS)[template.language][weekdayOf(iso)];
   const adjusted=template.weekday===template.weekday.toUpperCase()?name.toUpperCase():
-    /^[A-ZÄÖÜ]/.test(template.weekday)?name[0].toUpperCase()+name.slice(1):name;
+    /^\p{Lu}/u.test(template.weekday)?name[0].toUpperCase()+name.slice(1):name;
   return adjusted+(template.weekdayPrefix??' ').slice(template.weekday.length)+body;
 }
 export function formatIsoDate(iso:string,language:DateLanguage,style:'text'|'numeric'='text'):string{
