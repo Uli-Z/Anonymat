@@ -6,7 +6,7 @@
  * and stay protected by tokens.
  */
 import {
-  MONTHS, SHORT_MONTHS, RUSSIAN_MONTH_FORMS, nonCalendarNumericContext, scanDates, shiftIsoDay, calendarDayDifference,
+  MONTHS, SHORT_MONTHS, RUSSIAN_MONTH_FORMS, RUSSIAN_MONTH_LOCATIVE, nonCalendarNumericContext, scanDates, shiftIsoDay, calendarDayDifference,
   type DateLanguage, type NumericDateOrder
 } from './dates';
 
@@ -39,6 +39,7 @@ for(const lang of ['de','en','fr','es','ru'] as const){
 aliases.set('maerz',[{language:'de',month:3,short:false}]);
 aliases.set('mrz',[{language:'de',month:3,short:true}]);
 RUSSIAN_MONTH_FORMS.forEach((word,i)=>aliases.set(clean(word),[{language:'ru',month:i+1,short:false}]));
+RUSSIAN_MONTH_LOCATIVE.forEach((word,i)=>aliases.set(clean(word),[{language:'ru',month:i+1,short:false}]));
 aliases.set('сен',[{language:'ru',month:9,short:true}]);
 aliases.set('ноя',[{language:'ru',month:11,short:true}]);
 aliases.set('setiembre',[{language:'es',month:9,short:false}]);
@@ -47,17 +48,17 @@ const left='(?<![\\p{L}\\p{N}])',right='(?![\\p{L}\\p{N}])';
 const scanners=[
   // All patterns require month or day and are excluded if part of a full date.
   {kind:'numeric-day',re:new RegExp(left+'(?<body>\\d{1,2}[./]\\d{1,2}\\.?)'+right,'gu')},
-  {kind:'day-text',re:new RegExp(left+'(?<body>\\d{1,2}(?:er|\\.)?\\s+(?:de\\s+)?[\\p{L}]{3,}\\.?)'+right,'giu')},
+  {kind:'day-text',re:new RegExp(left+'(?<body>\\d{1,2}(?:er|ᵉʳ|st|nd|rd|th|\\.?(?:º|°)|-го|-е|\\.)?\\s+(?:(?:de|of)\\s+)?[\\p{L}]{3,}\\.?)'+right,'giu')},
   {kind:'month-day',re:new RegExp(left+'(?<body>[\\p{L}]{3,}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?)'+right,'giu')},
   {kind:'month-year',re:new RegExp(left+'(?<body>[\\p{L}]{3,}\\.?\\s+(?:de\\s+)?\\d{4})'+right,'giu')},
   {kind:'numeric-month-year',re:new RegExp(left+'(?<body>\\d{1,2}[./]\\d{4}|\\d{4}[-/]\\d{1,2})'+right,'gu')},
-  {kind:'context-month',re:new RegExp(left+'(?:im|in|en|durante)\\s+(?<body>[\\p{L}]{3,}\\.?)'+right,'giu')},
+  {kind:'context-month',re:new RegExp(left+'(?:im|in|en|durante|в)\\s+(?<body>[\\p{L}]{3,}\\.?)'+right,'giu')},
   {kind:'context-day',re:new RegExp(left+'(?:am|on\\s+the|le|el)\\s+(?<body>\\d{1,2}(?:st|nd|rd|th)?\\.?)'+right,'giu')},
   {kind:'context-year',re:new RegExp(left+'(?:im\\s+Jahr|in|en|durante\\s+el\\s+año)\\s+(?<body>\\d{4})'+right,'giu')}
 ] as const;
 function monthInfo(raw:string,hint?:DateLanguage):MonthInfo|null{
   const found=aliases.get(clean(raw))??[];
-  return (hint?found.find(m=>m.language===hint):undefined)??found[0]??null;
+  return (hint?found.find(m=>m.language===hint):undefined)??(hint==='fr'?found.find(m=>m.language==='en'):undefined)??found[0]??null;
 }
 function daysInMonth(month:number,year:number):number{
   // All partial day-month values need to be possible in at least one year.
@@ -138,11 +139,11 @@ function getParsed(
       language:month.language,short:month.short,monthDot:full.endsWith('.')};
   }
   if(kind==='day-text'){
-    const p=/^(\d{1,2})(er|\.)?\s+(?:(de)\s+)?([\p{L}]{3,}\.?)$/iu.exec(full);
+    const p=/^(\d{1,2})(er|ᵉʳ|st|nd|rd|th|\.?(?:º|°)|-го|-е|\.)?\s+(?:(de|of)\s+)?([\p{L}]{3,}\.?)$/iu.exec(full);
     if(!p)return null;
-    const frenchOrdinal=p[2]?.toLowerCase()==='er';
-    const month=monthInfo(p[4],p[3]?'es':frenchOrdinal?'fr':p[2]?'de':
-      /^[a-zà-ÿ]/u.test(p[4])?'fr':undefined);
+    const frenchOrdinal=/^(?:er|ᵉʳ)$/iu.test(p[2]??'');
+    const month=monthInfo(p[4],p[3]?.toLowerCase()==='of'?'en':(p[3]||/[º°]/u.test(p[2]??''))?'es':frenchOrdinal?'fr':/^-/u.test(p[2]??'')?'ru':p[2]==='.'?'de':p[2]?'en':
+      /^[a-zà-ÿ]/u.test(p[4])?'fr':'en');
     if(!month)return null;
     const day=+p[1];
     const result:PartialMatch={...base,precision:'day-month',style:'day-first',month:month.month,
@@ -181,8 +182,36 @@ export function scanPartialDates(source:string,options:PartialDateOptions={}):Pa
     const end=start+body.length;
     if(protectedSpans.some(span=>start<span.end&&span.start<end))continue;
     if(scanner.kind.startsWith('numeric') && (nonCalendarNumericContext(source,start,end)||(/\d$/.test(source.slice(end,end+1))&&/[./]$/.test(body))))continue;
+    if(['day-text','month-day'].includes(scanner.kind) && nonCalendarNumericContext(source,start,end))continue;
+    // English 'may' is also an ordinary verb. A lowercase month-first
+    // expression without date context is not sufficient evidence.
+    if(scanner.kind==='month-day' && /^may\s/u.test(body) && !numericContext(source,start,body))continue;
     const parsed=getParsed(source,scanner.kind,body,start,options);
     if(parsed)proposals.push(parsed);
+  }
+  // A named month shared by two endpoints is safe to inherit, but never
+  // infer a different month when the first day exceeds the last.
+  for(const endpoint of [...proposals]){
+    if(endpoint.precision!=='day-month'||endpoint.style!=='day-first')continue;
+    const context=source.slice(Math.max(0,endpoint.start-40),endpoint.start);
+    const lead=/(?<![\p{L}\p{N}./])(\d{1,2})(?:er|ᵉʳ|\.)?\s*(?:[-–—]|(?:au|al|to|bis|по)\s+)\s*$/iu.exec(context);
+    if(!lead)continue;
+    const start=endpoint.start-context.length+lead.index,text=lead[0].match(/^\d{1,2}(?:er|ᵉʳ|\.)?/iu)![0],day=+lead[1];
+    if(protectedSpans.some(span=>start<span.end&&span.start<start+text.length))continue;
+    const valid=validMonthDay(day,endpoint.month)&&day<=(endpoint.day??0);
+    if(!valid){endpoint.precision='ambiguous';endpoint.reason='Mehrdeutiger Datumsbereich';}
+    proposals.push({...endpoint,start,end:start+text.length,text,day,padDay:lead[1].startsWith('0'),
+      frenchOrdinal:/er|ᵉʳ/iu.test(text),precision:valid?'day-month':'ambiguous'});
+  }
+  for(const endpoint of [...proposals]){
+    if(endpoint.precision!=='day-month'||endpoint.style!=='month-first')continue;
+    const tail=/^\s*(?:[-–—]|to\s+)\s*(\d{1,2})(?:st|nd|rd|th)?(?![\p{L}\p{N}])/iu.exec(source.slice(endpoint.end));
+    if(!tail)continue;
+    const text=tail[0].match(/\d{1,2}(?:st|nd|rd|th)?$/iu)![0],end=endpoint.end+tail[0].length,start=end-text.length,day=+tail[1];
+    if(protectedSpans.some(span=>start<span.end&&span.start<end)||nonCalendarNumericContext(source,start,end))continue;
+    const valid=validMonthDay(day,endpoint.month)&&day>=(endpoint.day??0);
+    if(!valid){endpoint.precision='ambiguous';endpoint.reason='Mehrdeutiger Datumsbereich';}
+    proposals.push({...endpoint,start,end,text,day,padDay:tail[1].startsWith('0'),precision:valid?'day-month':'ambiguous'});
   }
   proposals.sort((a,b)=>a.start-b.start||(b.end-b.start)-(a.end-a.start));
   const kept:PartialMatch[]=[];
