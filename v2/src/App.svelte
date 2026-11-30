@@ -66,6 +66,16 @@
   let settingsDialog: HTMLDialogElement | undefined;
   let faqDialog: HTMLDialogElement | undefined;
   let aboutDialog: HTMLDialogElement | undefined;
+  let resetDialog: HTMLDialogElement | undefined;
+  function requestReset():void{
+    if(!source && !reply && !exportSnapshot)return;
+    quickAction=null;menu=null;
+    resetDialog?.showModal();
+  }
+  function confirmReset():void{
+    resetDialog?.close();
+    resetAll();
+  }
   // Download the original static HTML, never serialize the live DOM or current document.
   const downloadUrl = new URL(window.location.href);
   downloadUrl.search = '';
@@ -279,7 +289,7 @@
     // Do not interrupt typing while CodeMirror is still receiving input.
     reviewPromptTimer=window.setTimeout(()=>{
       if(reviewPromptHandled||isAnalyzing||latestJob!==jobId||!source.trim())return;
-      if(consentDialog?.open||settingsDialog?.open||findingsDialog?.open||aboutDialog?.open||faqDialog?.open)return;
+      if(consentDialog?.open||settingsDialog?.open||findingsDialog?.open||aboutDialog?.open||faqDialog?.open||resetDialog?.open)return;
       reviewPromptHandled=true;
       reviewDialog?.showModal();
     },900);
@@ -303,7 +313,7 @@
     manual=[...manual.filter(hit=>!candidates.some(candidate=>spansOverlap(candidate,hit))),...candidates];
     ignoredTerms=ignoredTerms.filter(term=>!terms.has(normalizedKey(term)));
     for(const hit of candidates)recordLearning(hit.text,hit.kind);
-    notice=candidates.length+' '+t(candidates.length===1?'Vorschlag übernommen. Bitte das Ergebnis prüfen.':'Vorschläge übernommen. Bitte das Ergebnis prüfen.');
+    notice=candidates.length+' '+t(candidates.length===1?'Vorschlag übernommen. Bitte den pseudonymisierten Text prüfen.':'Vorschläge übernommen. Bitte den pseudonymisierten Text prüfen.');
   }
   function reviewIndividually():void{
     reviewPromptHandled=true;
@@ -915,7 +925,7 @@
       <div>
         <h1>{t("Texte pseudonymisieren")}</h1>
       </div>
-      <button class="reset-button" type="button" onclick={resetAll} aria-label={t("Neuer Text")} disabled={!source && !reply}>↺ <span>{t("Neuer Text")}</span></button>
+      <button class="reset-button" type="button" onclick={requestReset} aria-label={t("Neuer Text")} title={t("Neuer Text")} disabled={!source && !reply && !exportSnapshot}>↺ <span>{t("Neuer Text")}</span></button>
     </div>
 
     {#if isAnalyzing || analysisError}
@@ -943,7 +953,7 @@
     <div class="step-heading">
       <div class="step-number">1</div>
       <div>
-        <h2 id="workflow-heading-1" tabindex="-1">{t("Text vorbereiten")}</h2>
+        <h2 id="workflow-heading-1" tabindex="-1">{t("Originaltext bearbeiten")}</h2>
       </div>
     </div>
 
@@ -969,7 +979,7 @@
             {#if pendingGroups.length}{t('Vorschläge prüfen')} ({pendingGroups.length}){:else}{t('Ersetzungen anzeigen')} ({groups.length}){/if}
           </button>
           <button type="button" class="primary-button" onclick={openResult} disabled={!source.trim() || isAnalyzing || !!analysisError}>
-            {t("Ergebnis prüfen")} <span aria-hidden="true">↓</span>
+            {t("Pseudonymisierten Text prüfen")} <span aria-hidden="true">↓</span>
           </button>
         </div>
       </section>
@@ -980,7 +990,7 @@
     <div class="step-heading second-step">
       <div class="step-number">2</div>
       <div>
-        <h2 id="workflow-heading-2" tabindex="-1">{t("Ergebnis prüfen")}</h2>
+        <h2 id="workflow-heading-2" tabindex="-1">{t("Pseudonymisierten Text prüfen")}</h2>
       </div>
     </div>
 
@@ -1051,7 +1061,7 @@
     <div class="step-heading third-step">
       <div class="step-number">3</div>
       <div>
-        <h2 id="workflow-heading-3" tabindex="-1">{t("KI-Ergebnis zurückübersetzen")}</h2>
+        <h2 id="workflow-heading-3" tabindex="-1">{t("KI-Antwort zurückübersetzen")}</h2>
       </div>
     </div>
 
@@ -1077,14 +1087,14 @@
           <div class="inline-warning">
             {#if restored.missing.length}{t('Nicht wiedergefunden:')} {restored.missing.join(', ')}. {/if}
             {#if restored.unknown.length}{t('Unbekannte Tokens:')} {restored.unknown.join(', ')}.{/if}
-            {t('Bitte das Ergebnis prüfen.')}
+            {t('Bitte den wiederhergestellten Text prüfen.')}
           </div>
         {/if}
       </section>
     </div>
 
     <div class="editor-actions workflow-restore-actions">
-      <button type="button" class="secondary-button" onclick={()=>goToStep(2)}>↑ {t("Zurück zum Ergebnis")}</button>
+      <button type="button" class="secondary-button" onclick={()=>goToStep(2)}>↑ {t("Zum pseudonymisierten Text")}</button>
       <button type="button" class="secondary-button" onclick={()=>goToStep(1)}>{t("Originaltext bearbeiten")}</button>
     </div>
       </section>
@@ -1228,6 +1238,21 @@
     <div class="review-actions">
       <button type="button" class="secondary-button" disabled={learningBusy} onclick={() => {void enableMemory(false);}}>{t("Nur diesen Text")}</button>
       <button type="button" class="primary-button" disabled={learningBusy} onclick={() => {void enableMemory(true);}}>{learningBusy?t("Wird gespeichert…"):t("Lokales Gedächtnis aktivieren")}</button>
+    </div>
+  </dialog>
+
+  <dialog class="reset-dialog" bind:this={resetDialog} aria-labelledby="reset-title" aria-describedby="reset-description">
+    <div class="settings-header">
+      <div><h2 id="reset-title">{t("Neuen Text beginnen?")}</h2></div>
+      <form method="dialog"><button type="submit" class="settings-close" aria-label={t("Abbrechen")}>×</button></form>
+    </div>
+    <div class="settings-body reset-dialog-body">
+      <p id="reset-description">{t("Der aktuelle Originaltext, alle Markierungen, Ersetzungen und die KI-Antwort werden verworfen. Eine spätere Rückübersetzung dieses Textes ist danach nicht mehr möglich. Dieser Vorgang kann nicht rückgängig gemacht werden.")}</p>
+      <p>{t("Dauerhaft gelernte Begriffe und gespeicherte Voreinstellungen bleiben erhalten.")}</p>
+    </div>
+    <div class="review-actions">
+      <form method="dialog"><button type="submit" class="secondary-button" autofocus>{t("Abbrechen")}</button></form>
+      <button type="button" class="reset-confirm-button" onclick={confirmReset}>{t("Verwerfen und neu beginnen")}</button>
     </div>
   </dialog>
 
