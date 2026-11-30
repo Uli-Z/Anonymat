@@ -330,6 +330,7 @@ const ENGLISH:Readonly<Record<string,string>>={
   "Es gibt noch": "There are still",
   "Beispiel: Frau Anna Müller, E-Mail: anna.mueller@example.org, Telefon: +49 421 12345678 ...": "Example: Ms Anna Müller, email: anna.mueller@example.org, phone: +49 421 12345678…",
   "Gemischte Datumstrennzeichen": "Mixed date separators",
+  "Mehrdeutiger Datumsbereich": "Ambiguous date range",
   "Mehrdeutiges numerisches Datum": "Ambiguous numeric date",
   "Ungültiges numerisches Datum": "Invalid numeric date",
   "Ungültiger Kalendertag": "Invalid calendar day",
@@ -369,7 +370,7 @@ export function translateDiagnostic(language:Language,message:string):string{
   // Date-parser reasons are also emitted in German.
   for(const key of [
     'Zahlenformat Tag/Monat nicht eindeutig','Ungültiger Tag oder Monat',
-    'Gemischte Datumstrennzeichen','Mehrdeutiges numerisches Datum',
+    'Gemischte Datumstrennzeichen','Mehrdeutiges numerisches Datum','Mehrdeutiger Datumsbereich',
     'Ungültiges numerisches Datum','Ungültiger Kalendertag','Wochentag widerspricht dem Datum'
   ]){
     text=text.replaceAll(key,translate(language,key));
