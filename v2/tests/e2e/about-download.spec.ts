@@ -64,5 +64,30 @@ test('About and download respect English language preference', async ({page}) =>
   await page.getByRole('button',{name:'About Anonymat'}).click();
   const about = page.getByRole('dialog',{name:'About Anonymat'});
   await expect(about).toContainText('Liability & responsibility');
+  await expect(about).toContainText('Project & license');
+  await expect(about).toContainText('Privacy & offline use');
+  await expect(about).toContainText('The software is provided without warranty');
+  await expect(about).toContainText('Pseudonymization does not guarantee anonymity');
+  await expect(about).toContainText('Your text and mappings are processed locally');
+  await expect(about.getByRole('link',{name:/Project & source code/})).toBeVisible();
+  await expect(about.getByRole('link',{name:/Releases & downloads/})).toBeVisible();
+  await expect(about.getByRole('link',{name:/Report an issue/})).toBeVisible();
+  await expect(about.getByRole('button',{name:'Close',exact:true})).toBeVisible();
   await expect(about.getByRole('link',{name:/Download HTML app/})).toHaveAttribute('download',filename);
+});
+
+
+test('About switches immediately when language preference changes', async ({page})=>{
+  await page.goto(html);
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  await page.locator('#ui-language').selectOption('en');
+  await page.getByRole('button',{name:'Close',exact:true}).click();
+  await page.getByRole('button',{name:'About Anonymat'}).click();
+  await expect(page.getByRole('dialog',{name:'About Anonymat'})).toContainText('Privacy & offline use');
+  await page.getByRole('button',{name:'Close about'}).click();
+  await page.getByRole('button',{name:'Open settings'}).click();
+  await page.locator('#ui-language').selectOption('de');
+  await page.getByRole('button',{name:'Schließen',exact:true}).click();
+  await page.getByRole('button',{name:'Über Anonymat'}).click();
+  await expect(page.getByRole('dialog',{name:'Über Anonymat'})).toContainText('Datenschutz & Offline-Nutzung');
 });
