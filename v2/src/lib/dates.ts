@@ -57,6 +57,7 @@ for(const language of LANGUAGES)MONTHS[language].forEach((full,i)=>{
 months.set('maerz',[{language:'de',month:3,short:false}]);
 months.set('mrz',[{language:'de',month:3,short:true}]);
 export const RUSSIAN_MONTH_FORMS=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+export const RUSSIAN_MONTH_LOCATIVE=['январе','феврале','марте','апреле','мае','июне','июле','августе','сентябре','октябре','ноябре','декабре'];
 RUSSIAN_MONTH_FORMS.forEach((word,i)=>months.set(clean(word),[{language:'ru',month:i+1,short:false}]));
 months.set('сен',[{language:'ru',month:9,short:true}]);
 months.set('ноя',[{language:'ru',month:11,short:true}]);
@@ -70,21 +71,21 @@ const prefix='(?:(?<weekday>'+weekdayPattern+')\\.?\\s*,?\\s+)?';
 // Do not treat one- or two-letter ID suffixes as a word glued to a date.
 // A missing space after frequent date cues is also accepted (am10.03.2026).
 const left='(?:(?<![\\p{L}\\p{N}])|(?<=\\b(?:am|vom|bis|seit|geb\\.?)))';
-const right='(?:(?![\\p{L}\\p{N}])|(?=(?:[\\p{L}]{3,}|am|um|im|ab|an|in|zu)(?![\\p{L}\\p{N}])))';
+const right='(?:(?![\\p{L}\\p{N}])|(?=T\\d{2}:\\d{2})|(?=(?:[\\p{L}]{3,}|am|um|im|ab|an|in|zu)(?![\\p{L}\\p{N}])))';
 /** Exclude numeric chains and explicitly non-calendar quantities before parsing.
  * Full isolated date shapes remain recognized; a bare two-part decimal/ratio
  * requires stronger evidence in the partial-date scanner. */
 export function nonCalendarNumericContext(source:string,start:number,end:number):boolean{
   const before=source.slice(Math.max(0,start-48),start);
   const after=source.slice(end,end+40);
-  if(/[\d][./:]\s*$/u.test(before)||/^[./:]\d/u.test(after))return true;
+  if(/[\d][./:]$/u.test(before)||/^[./:]\d/u.test(after))return true;
   if(/(?:^|[^\p{L}\p{N}])(?:v(?:ersion)?|versione|versión|версия|build|release|firmware|ip|ipv4|id|ref|réf|reference|referencia|référence|код|артикул|серия|artikelnummer|fallnummer|patienten-?id|aktenzeichen|bestellnummer|rechnung(?:snummer)?|invoice|account|iban|zip|postal(?:\s+code)?|postcode|plz|phone|tel(?:efon)?|téléphone|teléfono|телефон)\s*[:#№=]?\s*$/iu.test(before))return true;
   if(/(?:^|[^\p{L}\p{N}])(?:hb|hba1c|ph|inr|crp|na|kreatinin|creatinine|créatinine|glucose|glucosa|глюкоза|гемоглобин|weight|gewicht|poids|peso|вес|dose|dosage|dosis|доза|bp|rr|ta|bd|ад)\s*[:=]?\s*$/iu.test(before))return true;
   if(/^\s*(?:%|€|\$|£|₽|(?:mmol|mol|mg|mcg|µg|μg|мг|кг|kg|g|ml|mL|мл|dl|l|cm|mm|см|мм|km|km\/h|mmHg|bpm|IU|IE|EUR|USD|GBP|RUB|руб|euros?|dollars?|days?|jours?|días?|дней|дня|Tage|Wochen|weeks?|semaines?|semanas?|hours?|heures?|horas?|часов|лет)(?![\p{L}\p{N}]))/iu.test(after))return true;
   return false;
 }
 const SCANNERS=[
-  {style:'numeric',re:new RegExp(left+prefix+'(?<body>(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}[./-]\\d{1,2}[./-](?:\\d{4}|\\d{2})))'+right,'giu')},
+  {style:'numeric',re:new RegExp(left+prefix+'(?<body>(?:\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[./-]\\d{1,2}[./-](?:\\d{4}|\\d{2})))'+right,'giu')},
   {style:'day-first',re:new RegExp(left+prefix+'(?<body>\\d{1,2}(?:er|ᵉʳ|st|nd|rd|th|\\.?(?:º|°)|-го|-е|\\.)?\\s+(?:(?:de|of)\\s+)?[\\p{L}\\p{M}]+\\.?\\s+(?:de\\s+)?\\d{4})'+right,'giu')},
   {style:'month-first',re:new RegExp(left+prefix+'(?<body>[\\p{L}]+\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\s*,?\\s+\\d{4})'+right,'giu')}
 ] as const;
@@ -129,8 +130,11 @@ function parseCandidate(hit:RegExpMatchArray,style:typeof SCANNERS[number]['styl
   let separator:string|undefined,padDay=false,padMonth=false,dayDot=false,monthAbbreviated=false,monthDot=false;
   let yearDigits:2|4|undefined,numericOrder:'DMY'|'MDY'|undefined,frenchOrdinal=false;
   if(style==='numeric'){
-    const canonical=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(body);
-    if(canonical){format='iso';iso=toIso(+canonical[1],+canonical[2],+canonical[3]);}
+    const canonical=/^(\d{4})([-/.])(\d{1,2})([-/.])(\d{1,2})$/.exec(body);
+    if(canonical){
+      if(canonical[2]!==canonical[4])return issue(hit,'Gemischte Datumstrennzeichen');
+      format='iso';separator=canonical[2];iso=toIso(+canonical[1],+canonical[3],+canonical[5]);
+    }
     else{
       const number=/^(\d{1,2})([./-])(\d{1,2})([./-])(\d{4}|\d{2})$/.exec(body);
       if(!number)return null;
@@ -170,13 +174,13 @@ function parseCandidate(hit:RegExpMatchArray,style:typeof SCANNERS[number]['styl
     const dot=suffix==='.';
     frenchOrdinal=/^(?:er|ᵉʳ)$/iu.test(suffix??'');
     // "mai" is French and "Mai" German; preserve the source language.
-    const hint:DateLanguage|null=pre==='of'?'en':(pre||post||/[º°]/u.test(suffix??''))?'es':frenchOrdinal?'fr':/^-/u.test(suffix??'')?'ru':dot?'de':suffix?'en':
-      /^[a-zà-ÿ]/u.test(monthWord)?'fr':null;
+    const hint:DateLanguage|null=pre?.toLowerCase()==='of'?'en':(pre||post||/[º°]/u.test(suffix??''))?'es':frenchOrdinal?'fr':/^-/u.test(suffix??'')?'ru':dot?'de':suffix?'en':
+      /^[a-zà-ÿ]/u.test(monthWord)?'fr':'en';
     const month=chooseMonth(monthWord,hint,weekday,false);
     if(!month)return null;
     if(frenchOrdinal && (+day!==1 || month.language!=='fr'))return issue(hit,'Ungültiger Kalendertag');
-    if(pre==='of' && month.language!=='en')return null;
-    if((pre==='de'||post) && month.language!=='es')return null;
+    if(pre?.toLowerCase()==='of' && month.language!=='en')return null;
+    if((pre?.toLowerCase()==='de'||post) && month.language!=='es')return null;
     language=month.language;format='day-first';dayDot=!!dot;
     monthDot=monthWord.endsWith('.');monthAbbreviated=month.short||monthDot;
     padDay=day.startsWith('0');iso=toIso(+year,month.month,+day);
@@ -265,7 +269,7 @@ export function formatLike(iso:string,template:DateMatch):string{
   const [y,m,d]=parts(iso),day=String(d).padStart(template.padDay?2:1,'0');
   const month=String(m).padStart(template.padMonth?2:1,'0');
   let body:string;
-  if(template.style==='iso')body=iso;
+  if(template.style==='iso')body=iso.replace(/-/g,template.separator??'-');
   else if(template.style==='numeric'){
     const sep=template.separator??'.';
     // Outside the two-digit pivot window, expand to four digits so a later
