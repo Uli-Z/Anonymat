@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function reveal(page:import('@playwright/test').Page):Promise<void>{
-  await page.getByRole('button',{name:/Ergebnis prüfen/}).click();
+  await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
   await expect(page.getByRole('button',{name:'Text kopieren'})).toBeEnabled();
 }
 async function backToSource(page:import('@playwright/test').Page):Promise<void>{
@@ -128,7 +128,7 @@ test('selecting an unknown word learns repeated words throughout the document', 
   await editor.fill('Bitte FREIGABE und später FREIGABE.');
   // Wait for the initial scan and select the second occurrence from the end.
   // The contextual selection popover works equally with keyboard and pointer.
-  await expect(page.getByRole('button', {name:/Ergebnis prüfen/})).toBeEnabled();
+  await expect(page.getByRole('button', {name:/Pseudonymisierten Text prüfen/})).toBeEnabled();
   await editor.click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.press('ArrowLeft'); // period
@@ -233,7 +233,7 @@ test('bulk selection accepts reviewed findings independently of other marked tex
   expect(count).toBeGreaterThanOrEqual(2);
   await popover.getByRole('button',{name:/Ausgewählte pseudonymisieren/}).click();
   await expect(popover).not.toBeVisible();
-  await expect(page.getByRole('button',{name:/Ergebnis prüfen/})).toBeEnabled();
+  await expect(page.getByRole('button',{name:/Pseudonymisierten Text prüfen/})).toBeEnabled();
 });
 
 test('selection popover follows visible text when the editor itself scrolls', async ({page}) => {
