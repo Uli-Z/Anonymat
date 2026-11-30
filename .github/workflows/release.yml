@@ -1,11 +1,12 @@
 name: Publish stable release
 
-# Release runs only when release notes change or manually dispatched.
+# Release runs only when release notes or this workflow change, not on every push.
 on:
   push:
     branches: [main]
     paths:
       - RELEASE_NOTES.md
+      - .github/workflows/release.yml
   workflow_dispatch:
     inputs:
       refresh_existing:
@@ -15,6 +16,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   publish:
@@ -27,10 +29,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Use npm 11 (fix npm 10 peer-resolution crash)
+      - name: Use npm 11
         run: npm install --global npm@11.21.3 --no-audit --no-fund
-      - name: Verify npm version
-        run: npm --version
       - name: Generate full offline dictionaries
         working-directory: v2
         run: |
@@ -79,3 +79,7 @@ jobs:
             --title "Anonymat $VERSION" \
             --notes-file RELEASE_NOTES.md \
             --latest
+      - name: Refresh GitHub Pages from published releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
