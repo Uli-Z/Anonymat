@@ -35,6 +35,7 @@
   const detectionKinds = kinds.filter(kind => kind !== 'OTHER');
 
   let source = $state('');
+  let editorGeneration = $state(0);
   let manual = $state<Finding[]>([]);
   let ignoredPlaces = $state<Finding[]>([]);
   let ignoredTerms = $state<string[]>([]);
@@ -755,6 +756,8 @@
 
   function resetAll(): void {
     source = '';
+    // A confirmed new document must not retain the previous editor undo history.
+    editorGeneration++;
     manual = [];
     ignoredPlaces = [];
     ignoredTerms = [];
@@ -974,7 +977,9 @@
           </div>
           <span class="quiet-count">{source.length.toLocaleString(language==='de'?'de-DE':'en-US')} {t('Zeichen')}</span>
         </div>
+        {#key editorGeneration}
         <MarkedEditor bind:this={markedEditor} language={language} value={source} marks={editorMarks} onChange={onSourceChange} onSelect={onSelect} onHit={onHit} onViewportChange={onEditorViewportChange} />
+        {/key}
         <div class="editor-actions">
           <button type="button" class="secondary-button" onclick={() => { quickAction=null; menu=null; findingsDialog?.showModal(); }}>
             {#if pendingGroups.length}{t('Vorschläge prüfen')} ({pendingGroups.length}){:else}{t('Ersetzungen anzeigen')} ({groups.length}){/if}
