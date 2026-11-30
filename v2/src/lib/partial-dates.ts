@@ -187,6 +187,7 @@ export function scanPartialDates(source:string,options:PartialDateOptions={}):Pa
     // English 'may' is also an ordinary verb. A lowercase month-first
     // expression without date context is not sufficient evidence.
     if(scanner.kind==='month-day' && /^may\s/u.test(body) && !numericContext(source,start,body))continue;
+    if(scanner.kind==='day-text' && /\bmay$/u.test(body) && /^\s+(?:be|cause|have|occur|lead|affect|develop|need|require|increase|decrease)\b/iu.test(source.slice(end)))continue;
     const parsed=getParsed(source,scanner.kind,body,start,options);
     if(parsed)proposals.push(parsed);
   }
