@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   publish:
@@ -28,6 +29,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Use npm 11
+        run: npm install --global npm@11.21.3 --no-audit --no-fund
       - name: Generate full offline dictionaries
         working-directory: v2
         run: |
@@ -76,3 +79,7 @@ jobs:
             --title "Anonymat $VERSION" \
             --notes-file RELEASE_NOTES.md \
             --latest
+      - name: Refresh GitHub Pages from published releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
