@@ -6,7 +6,7 @@
  * and stay protected by tokens.
  */
 import {
-  MONTHS, SHORT_MONTHS, scanDates, shiftIsoDay, calendarDayDifference,
+  MONTHS, SHORT_MONTHS, RUSSIAN_MONTH_FORMS, nonCalendarNumericContext, scanDates, shiftIsoDay, calendarDayDifference,
   type DateLanguage, type NumericDateOrder
 } from './dates';
 
@@ -26,7 +26,7 @@ export interface PartialRestoreResult{text:string;warnings:string[];changed:numb
 type MonthInfo={language:DateLanguage;month:number;short:boolean};
 const aliases=new Map<string,MonthInfo[]>();
 function clean(s:string):string{return s.replace(/\.$/,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
-for(const lang of ['de','en','fr','es'] as const){
+for(const lang of ['de','en','fr','es','ru'] as const){
   MONTHS[lang].forEach((full,i)=>{
     for(const [value,short] of [[full,false],[SHORT_MONTHS[lang][i],true]] as const){
       const key=clean(value),items=aliases.get(key)??[];
@@ -38,6 +38,11 @@ for(const lang of ['de','en','fr','es'] as const){
 }
 aliases.set('maerz',[{language:'de',month:3,short:false}]);
 aliases.set('mrz',[{language:'de',month:3,short:true}]);
+RUSSIAN_MONTH_FORMS.forEach((word,i)=>aliases.set(clean(word),[{language:'ru',month:i+1,short:false}]));
+aliases.set('сен',[{language:'ru',month:9,short:true}]);
+aliases.set('ноя',[{language:'ru',month:11,short:true}]);
+aliases.set('setiembre',[{language:'es',month:9,short:false}]);
+aliases.set('sept',[...(aliases.get('sept')??[]),{language:'en',month:9,short:true}]);
 const left='(?<![\\p{L}\\p{N}])',right='(?![\\p{L}\\p{N}])';
 const scanners=[
   // All patterns require month or day and are excluded if part of a full date.
@@ -63,8 +68,9 @@ function validMonthDay(day:number,month:number):boolean{
 }
 function numericContext(source:string,index:number,body:string):boolean{
   // Plain 10.03 could be a decimal value; require a calendar cue.
-  if(body.endsWith('.') && body.includes('.'))return true;
-  return /(?:\bam|\bvom|\bzum|\bseit|\bbis|\bab|\bon|\ble|\bel|\bdu|\bau|\bdesde|\bhasta)\s*$/iu.test(source.slice(Math.max(0,index-15),index));
+  if(nonCalendarNumericContext(source,index,index+body.length))return false;
+  if(body.endsWith('.') && /\d\.\d/.test(body))return true;
+  return /(?:^|[^\p{L}\p{N}])(?:am|vom|zum|seit|bis|ab|on|le|el|du|au|desde|hasta|date|datum|fecha|дата|от|до|с|по)\s*[:=]?\s*$/iu.test(source.slice(Math.max(0,index-24),index));
 }
 function getParsed(
   source:string,kind:typeof scanners[number]['kind'],full:string,start:number,options:PartialDateOptions
@@ -94,6 +100,8 @@ function getParsed(
     const first=/^(\d{1,2})([./])(\d{4})$/.exec(full);
     const second=/^(\d{4})([-/])(\d{1,2})$/.exec(full);
     if(!first&&!second)return null;
+    if(nonCalendarNumericContext(source,start,start+full.length))return null;
+    if(first?.[2]==='.'&&!numericContext(source,start,full))return null;
     const month=first?+first[1]:+second![3],year=first?+first[3]:+second![1];
     if(month<1||month>12||year<1000||year>9999)return null;
     return {...base,precision:'month-year',month,year,
@@ -110,14 +118,17 @@ function getParsed(
   }
   if(kind==='context-year'){
     const year=+full;
-    if(year<1000||year>9999)return null;
+    if(year<1000||year>9999||nonCalendarNumericContext(source,start,start+full.length))return null;
+    if(/^\s+(?:patients?|people|personnes?|personas?|Einwohner|Patienten|человек|пациентов)\b/iu.test(source.slice(start+full.length)))return null;
     return {...base,precision:'year-only',style:'year-only',year,month:0};
   }
   if(kind==='context-day'){
     const p=/^(\d{1,2})(?:st|nd|rd|th)?\.?$/iu.exec(full);
     if(!p)return null;
     const day=+p[1];
-    if(day<1||day>31)return null;
+    if(day<1||day>31||nonCalendarNumericContext(source,start,start+full.length))return null;
+    // Bare numbers followed by nouns are counts, not standalone calendar days.
+    if(/^\d+$/.test(full)&&/^\s+[\p{L}]/u.test(source.slice(start+full.length)))return null;
     return {...base,precision:'day-only',style:'day-only',day,month:0};
   }
   if(kind==='context-month'){
@@ -142,7 +153,7 @@ function getParsed(
   }
   const p=/^([\p{L}]{3,}\.?)\s+(\d{1,2})(?:st|nd|rd|th)?$/iu.exec(full);
   if(!p)return null;
-  const month=monthInfo(p[1],'en');if(!month)return null;
+  const month=monthInfo(p[1],'en');if(!month||month.language!=='en')return null;
   const day=+p[2];
   const result:PartialMatch={...base,precision:'day-month',style:'month-first',
     month:month.month,day,language:'en',short:month.short,monthDot:p[1].endsWith('.'),
@@ -169,6 +180,7 @@ export function scanPartialDates(source:string,options:PartialDateOptions={}):Pa
     // Reject incomplete prefixes of full calendar dates, including bad dates.
     const end=start+body.length;
     if(protectedSpans.some(span=>start<span.end&&span.start<end))continue;
+    if(scanner.kind.startsWith('numeric') && (nonCalendarNumericContext(source,start,end)||(/\d$/.test(source.slice(end,end+1))&&/[./]$/.test(body))))continue;
     const parsed=getParsed(source,scanner.kind,body,start,options);
     if(parsed)proposals.push(parsed);
   }
