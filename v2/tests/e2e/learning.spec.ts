@@ -25,12 +25,13 @@ test('local consent makes every learned term active in the next document',async(
   await expect(consent).toBeVisible();
   await consent.getByRole('button',{name:'Lokales Gedächtnis aktivieren'}).click();
   await expect(consent).not.toBeVisible();
-  await page.getByRole('button',{name:/Neuer Text/}).click();
+  await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
+  await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await page.locator('.cm-content').fill('Zorbel antwortet.');
   await expect(page.locator('.cm-anonymat-active')).toHaveText('Zorbel');
   await expect(page.locator('.cm-anonymat-review')).toHaveCount(0);
   await expect(page.locator('.cm-anonymat-active')).toHaveAttribute('title',/Wird pseudonymisiert.*lokalen Gedächtnis/);
-  await page.getByRole('button',{name:/Ergebnis prüfen/}).click();
+  await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
   await expect(page.locator('.preview')).toContainText('[PERSON_001] antwortet.');
 });
 
@@ -72,7 +73,8 @@ test('stored rules survive reload and can be deleted without an auto-apply check
   await page.getByRole('button',{name:'Gelernten Begriff Zorbel löschen'}).click();
   await expect(page.getByRole('button',{name:'Gelernten Begriff Zorbel löschen'})).toHaveCount(0);
   await page.getByRole('button',{name:'Schließen',exact:true}).click();
-  await page.getByRole('button',{name:/Neuer Text/}).click();
+  await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
+  await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await page.locator('.cm-content').fill('Zorbel antwortet.');
   await expect(page.locator('.cm-anonymat-active')).toHaveCount(0);
 });
@@ -99,7 +101,7 @@ test('old stored suggestions become active rules without repeated confirmation',
   await page.locator('.cm-content').fill('Zorbel, Bexima und Crenala.');
   await expect(page.locator('.cm-anonymat-active')).toHaveCount(3);
   await expect(page.getByRole('dialog',{name:'Vorschläge zur Pseudonymisierung'})).not.toBeVisible();
-  await page.getByRole('button',{name:/Ergebnis prüfen/}).click();
+  await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
   await expect(page.locator('.placeholder-token')).toHaveCount(3);
 });
 
@@ -112,7 +114,7 @@ test('three unconfirmed pattern names cause one batch review with accept-all',as
   await expect(dialog).not.toBeVisible();
   const consent=page.getByRole('dialog',{name:'Ersetzungen dauerhaft merken?'});
   if(await consent.isVisible())await consent.getByRole('button',{name:'Nur diesen Text'}).click();
-  await page.getByRole('button',{name:/Ergebnis prüfen/}).click();
+  await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
   await expect(page.locator('.placeholder-token')).toHaveCount(3);
 });
 
@@ -122,7 +124,7 @@ test('open suggestions remain visible in output and trigger a one-time copy warn
   await expect(page.getByRole('button',{name:'Vorschläge prüfen (2)'})).toBeVisible();
   await expect(page.locator('.cm-anonymat-review').first()).toHaveAttribute('title',/Vorschlag – noch nicht pseudonymisiert/);
   await expect(page.locator('.cm-anonymat-active')).toHaveCount(0);
-  await page.getByRole('button',{name:/Ergebnis prüfen/}).click();
+  await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
   await expect(page.locator('.preview-suggestion')).toHaveCount(2);
   await expect(page.locator('.proposal-review-banner')).toContainText('2 Vorschläge sind noch ungeprüft');
   await page.getByRole('button',{name:'Text kopieren'}).click();
@@ -163,7 +165,8 @@ test('a learned hit offers permanent deletion while its current-text exclusion r
   await consent.getByRole('button',{name:'Lokales Gedächtnis aktivieren'}).click();
   await expect(consent).not.toBeVisible();
 
-  await page.getByRole('button',{name:/Neuer Text/}).click();
+  await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
+  await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await page.locator('.cm-content').fill('Zorbel antwortet.');
   const mark=page.locator('.cm-anonymat-active');
   await expect(mark).toHaveText('Zorbel');
@@ -184,7 +187,8 @@ test('a learned hit offers permanent deletion while its current-text exclusion r
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   await expect(page.getByRole('button',{name:'Gelernten Begriff Zorbel löschen'})).toHaveCount(0);
   await page.getByRole('button',{name:'Schließen',exact:true}).click();
-  await page.getByRole('button',{name:/Neuer Text/}).click();
+  await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
+  await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await page.locator('.cm-content').fill('Zorbel antwortet.');
   await expect(page.locator('.cm-anonymat-active')).toHaveCount(0);
   await page.reload();
@@ -198,7 +202,8 @@ test('permanent deletion directly from a green learned mark survives reload',asy
   const consent=page.getByRole('dialog',{name:'Ersetzungen dauerhaft merken?'});
   await consent.getByRole('button',{name:'Lokales Gedächtnis aktivieren'}).click();
   await expect(consent).not.toBeVisible();
-  await page.getByRole('button',{name:/Neuer Text/}).click();
+  await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
+  await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await page.locator('.cm-content').fill('Zorbel meldete sich.');
   const mark=page.locator('.cm-anonymat-active');
   await expect(mark).toHaveText('Zorbel');
@@ -218,7 +223,8 @@ test('deleting a derived surname from its menu removes the original stored full-
   await consent.getByRole('button',{name:'Lokales Gedächtnis aktivieren'}).click();
   await expect(consent).not.toBeVisible();
 
-  await page.getByRole('button',{name:/Neuer Text/}).click();
+  await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
+  await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await page.locator('.cm-content').fill('Xytronix meldete sich.');
   await expect(page.locator('.cm-anonymat-active')).toHaveText('Xytronix');
   await page.locator('.cm-anonymat-active').click();
@@ -227,7 +233,8 @@ test('deleting a derived surname from its menu removes the original stored full-
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   await expect(page.getByRole('button',{name:'Gelernten Begriff Ulrich Xytronix löschen'})).toHaveCount(0);
   await page.getByRole('button',{name:'Schließen',exact:true}).click();
-  await page.getByRole('button',{name:/Neuer Text/}).click();
+  await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
+  await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await page.locator('.cm-content').fill('Xytronix meldete sich.');
   await expect(page.locator('.cm-anonymat-active')).toHaveCount(0);
 });
