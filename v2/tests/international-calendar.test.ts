@@ -42,6 +42,7 @@ describe('International full dates, ranges and safety',()=>{
   ['Russian abbreviated','9 апр. 2026 г.','10 мар. 2026 г.'],
   ['Russian weekday','четверг, 9 апреля 2026','вторник, 10 марта 2026'],
   ['Russian weekday numeric','четверг, 09.04.2026','вторник, 10.03.2026'],
+  ['Russian attached year abbreviation','09.04.2026г.','10.03.2026г.'],
   ['UK weekday disambiguation','Thursday 09/04/2026','Tuesday 10/03/2026'],
   ['US weekday disambiguation','Thursday 04/09/2026','Tuesday 03/10/2026'],
   ['numbered list','1. 09.04.2026','1. 10.03.2026']
@@ -87,7 +88,7 @@ describe('International full dates, ranges and safety',()=>{
  });
  it('preserves ambiguous US/UK numeric order unless chosen or uniquely validated',()=>{
   const masked=mask('10.03.2026');
-  for(const value of ['09/04/2026','04/09/2026','09-04-26']){
+  for(const value of ['09/04/2026','04/09/2026','09-04-26','09/09/2026']){
    const restored=back(value,masked);
    expect(restored.text).toBe(value);
    expect(restored.changed).toBe(0);
