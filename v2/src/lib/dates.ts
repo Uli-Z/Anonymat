@@ -85,7 +85,7 @@ export function nonCalendarNumericContext(source:string,start:number,end:number)
 }
 const SCANNERS=[
   {style:'numeric',re:new RegExp(left+prefix+'(?<body>(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}[./-]\\d{1,2}[./-](?:\\d{4}|\\d{2})))'+right,'giu')},
-  {style:'day-first',re:new RegExp(left+prefix+'(?<body>\\d{1,2}(?:er|st|nd|rd|th|\\.)?\\s+(?:de\\s+)?[\\p{L}\\p{M}]+\\.?\\s+(?:de\\s+)?\\d{4})'+right,'giu')},
+  {style:'day-first',re:new RegExp(left+prefix+'(?<body>\\d{1,2}(?:er|ᵉʳ|st|nd|rd|th|\\.?(?:º|°)|-го|-е|\\.)?\\s+(?:(?:de|of)\\s+)?[\\p{L}\\p{M}]+\\.?\\s+(?:de\\s+)?\\d{4})'+right,'giu')},
   {style:'month-first',re:new RegExp(left+prefix+'(?<body>[\\p{L}]+\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\s*,?\\s+\\d{4})'+right,'giu')}
 ] as const;
 function toIso(y:number,m:number,d:number):string|null{
@@ -164,18 +164,19 @@ function parseCandidate(hit:RegExpMatchArray,style:typeof SCANNERS[number]['styl
       padMonth=(order==='MDY'?a:b).length===2;
     }
   }else if(style==='day-first'){
-    const p=/^(\d{1,2})(er|st|nd|rd|th|\.)?\s+(?:(de)\s+)?([\p{L}\p{M}]+\.?)\s+(?:(de)\s+)?(\d{4})$/iu.exec(body);
+    const p=/^(\d{1,2})(er|ᵉʳ|st|nd|rd|th|\.?(?:º|°)|-го|-е|\.)?\s+(?:(de|of)\s+)?([\p{L}\p{M}]+\.?)\s+(?:(de)\s+)?(\d{4})$/iu.exec(body);
     if(!p)return null;
     const [,day,suffix,pre,monthWord,post,year]=p;
     const dot=suffix==='.';
-    frenchOrdinal=suffix?.toLowerCase()==='er';
+    frenchOrdinal=/^(?:er|ᵉʳ)$/iu.test(suffix??'');
     // "mai" is French and "Mai" German; preserve the source language.
-    const hint:DateLanguage|null=(pre||post)?'es':frenchOrdinal?'fr':dot?'de':suffix?'en':
+    const hint:DateLanguage|null=pre==='of'?'en':(pre||post||/[º°]/u.test(suffix??''))?'es':frenchOrdinal?'fr':/^-/u.test(suffix??'')?'ru':dot?'de':suffix?'en':
       /^[a-zà-ÿ]/u.test(monthWord)?'fr':null;
     const month=chooseMonth(monthWord,hint,weekday,false);
     if(!month)return null;
     if(frenchOrdinal && (+day!==1 || month.language!=='fr'))return issue(hit,'Ungültiger Kalendertag');
-    if((pre||post) && month.language!=='es')return null;
+    if(pre==='of' && month.language!=='en')return null;
+    if((pre==='de'||post) && month.language!=='es')return null;
     language=month.language;format='day-first';dayDot=!!dot;
     monthDot=monthWord.endsWith('.');monthAbbreviated=month.short||monthDot;
     padDay=day.startsWith('0');iso=toIso(+year,month.month,+day);
@@ -205,6 +206,42 @@ export function scanDates(source:string,options:DateOptions={}):DateScan{
   for(const scanner of SCANNERS)for(const hit of source.matchAll(scanner.re)){
     if(scanner.style==='numeric' && nonCalendarNumericContext(source,hit.index??0,(hit.index??0)+hit[0].length))continue;
     const parsed=parseCandidate(hit,scanner.style,options);if(parsed)proposals.push(parsed);
+  }
+  // A shared named month and year unambiguously identify both endpoints.
+  // Expand the short endpoint to a complete date when shifting. This is
+  // essential when the offset crosses a month or year boundary.
+  for(const endpoint of [...proposals]){
+    if(!('iso' in endpoint)||endpoint.style!=='day-first'||endpoint.weekday)continue;
+    const context=source.slice(Math.max(0,endpoint.start-40),endpoint.start);
+    const lead=/(?<![\p{L}\p{N}./])(\d{1,2})(?:er|ᵉʳ|\.)?\s*(?:[-–—]|(?:au|al|to|bis|по)\s+)\s*$/iu.exec(context);
+    if(!lead)continue;
+    const start=endpoint.start-context.length+lead.index;
+    const text=lead[0].match(/^\d{1,2}(?:er|ᵉʳ|\.)?/iu)![0];
+    const [y,m,lastDay]=parts(endpoint.iso);
+    const firstDay=+lead[1],iso=toIso(y,m,firstDay);
+    if(!iso||firstDay>lastDay){
+      proposals.push({start,end:endpoint.end,text:source.slice(start,endpoint.end),reason:'Mehrdeutiger Datumsbereich'});
+      continue;
+    }
+    proposals.push({...endpoint,start,end:start+text.length,text,iso,padDay:lead[1].startsWith('0'),
+      weekday:undefined,weekdayPrefix:undefined,frenchOrdinal:/er|ᵉʳ/iu.test(text)});
+  }
+  // US-style shared month before the range: April 9–14, 2026.
+  const usRange=/(?<![\p{L}\p{N}])([\p{L}\p{M}]+\.?)\s+(\d{1,2})(?:st|nd|rd|th)?\s*(?:[-–—]|\bto\b)\s*(\d{1,2})(?:st|nd|rd|th)?\s*,?\s+(\d{4})(?![\p{L}\p{N}])/giu;
+  for(const hit of source.matchAll(usRange)){
+    const [,word,first,last,year]=hit,month=chooseMonth(word,'en',undefined,true);
+    if(!month)continue;
+    const start=hit.index??0;
+    const firstText=hit[0].match(/^[\p{L}\p{M}]+\.?\s+\d{1,2}(?:st|nd|rd|th)?/iu)![0];
+    const remainder=hit[0].slice(firstText.length),tail=remainder.match(/\d{1,2}(?:st|nd|rd|th)?\s*,?\s+\d{4}$/iu)![0];
+    const firstIso=toIso(+year,month.month,+first),lastIso=toIso(+year,month.month,+last);
+    if(!firstIso||!lastIso||+first>+last){
+      proposals.push({start,end:start+hit[0].length,text:hit[0],reason:'Mehrdeutiger Datumsbereich'});
+      continue;
+    }
+    const base={language:'en' as const,style:'month-first' as const,monthAbbreviated:month.short,monthDot:word.endsWith('.')};
+    proposals.push({...base,start,end:start+firstText.length,text:firstText,iso:firstIso,padDay:first.startsWith('0')});
+    proposals.push({...base,start:start+hit[0].length-tail.length,end:start+hit[0].length,text:tail,iso:lastIso,padDay:last.startsWith('0')});
   }
   proposals.sort((a,b)=>a.start-b.start||(b.end-b.start)-(a.end-a.start));
   const matches:DateMatch[]=[],issues:DateIssue[]=[];let next=0;
