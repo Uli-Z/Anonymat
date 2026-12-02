@@ -20,7 +20,8 @@ describe('optional automatic numbers',()=>{
 
   it('recognizes attached units and currency without including them in the number',()=>{
     const source='74kg, 128cm, 12,48EUR, 0,5mg, 150mmol/L, 120mL, 18µg, 25°C, 40%, 20m², 30mg/dL, 12,5Euro';
-    const values=['74','128','12,48','0,5','150','120','18','25','40','20','30','12,5'];
+    // Clinical concentration and temperature units are intentionally protected.
+    const values=['74','128','12,48','0,5','120','18','40','20','12,5'];
     for(const hits of [scanNumbers(source),scan(source).filter(hit=>hit.kind==='NUMBER')]){
       expect(hits.map(hit=>hit.text)).toEqual(values);
       for(const hit of hits)expect(source.slice(hit.start,hit.end)).toBe(hit.text);
