@@ -3,7 +3,7 @@ import type { RestorationObserver } from './restoration-spans';
 import { parseDate, scanDates, shiftIsoDay, calendarDayDifference, formatLike, WEEKDAYS, SHORT_WEEKDAYS, type NumericDateOrder, type DateReplacement } from './dates';
 import type { Finding, Kind } from './detect';
 import { syntheticReplacement, supportsSynthetic } from './synthetic';
-import { scanPartialDates, parsePartialDate, partialOriginalIso, formatPartialLike, type ShiftedPartial } from './partial-dates';
+import { scanPartialDates, parsePartialDate, partialOriginalIso, formatPartialLike, shiftMonthPeriod, monthPeriodKey, type ShiftedPartial } from './partial-dates';
 import {
   replacementKey, validateCustomToken,
   type ReplacementRule
@@ -89,6 +89,22 @@ export function maskText(
   const completeDates=fullScan.matches;
   const completeBySpan=new Map(completeDates.map(hit=>[hit.start+':'+hit.end,hit] as const));
   const documentOrder=resolveNumericDateOrder(dateOptions.numericOrder,source);
+  const embeddedTerms=new Set(matches.filter(hit=>/[\p{L}\p{M}\p{N}]/u.test(
+    source.slice(Math.max(0,hit.start-1),hit.start)+source.slice(hit.end,hit.end+1)
+  )).map(hit=>hit.kind+':'+hit.text));
+  // Detect collisions before rendering rounded periods. Two different originals
+  // must never become indistinguishable pseudonyms.
+  const periodBySpan=new Map<string,ShiftedPartial>();
+  const periodOriginalsByShifted=new Map<string,Set<string>>();
+  for(const [span,partial] of partialBySpan){
+    if(!dateOptions.offsetDays)continue;
+    const shifted=shiftMonthPeriod(partial,dateOptions.offsetDays);
+    if(!shifted?.period)continue;
+    periodBySpan.set(span,shifted);
+    const key=monthPeriodKey(shifted.period.shifted);
+    const originals=periodOriginalsByShifted.get(key)??new Set<string>();
+    originals.add(monthPeriodKey(shifted.period.original));periodOriginalsByShifted.set(key,originals);
+  }
   // In "28.02.-02.03.2025" the year of 28 February is inferable from the
   // complete second date. This keeps independent replacements chronologically
   // consistent across leap days and year boundaries.
@@ -160,6 +176,13 @@ export function maskText(
         ? partialBySpan.get(match.start+':'+match.end)
           ?? parsePartialDate(match.text,{numericOrder:documentOrder})
         :null;
+      const shiftedPeriod=partial?periodBySpan.get(match.start+':'+match.end):undefined;
+      if(shiftedPeriod?.period && validOffset && !hasAdjacentWeekday(source,match.start,match.end)
+        && periodOriginalsByShifted.get(monthPeriodKey(shiftedPeriod.period.shifted))?.size===1){
+        appendReplacement(match.start,match.end,shiftedPeriod.shifted,'shift-date');
+        partialDates.push(shiftedPeriod);
+        continue;
+      }
       const originalIso=partial?partialOriginalIso(partial,yearOfConnectedShortDate(partial)):null;
       const weekdayNear=!!partial && hasAdjacentWeekday(source,match.start,match.end);
       const shiftedIso=originalIso && validOffset && !weekdayNear
@@ -172,7 +195,9 @@ export function maskText(
       }
       if(weekdayNear){
         warnings.push('Unvollständiges Datum "'+match.text+'" mit Wochentag wird nicht verschoben; bitte als Token prüfen.');
-      }else if(partial && ['month-year','month-only','year-only','day-only'].includes(partial.precision)){
+      }else if(partial && ['month-year','month-only'].includes(partial.precision)){
+        warnings.push('Monatsangabe "'+match.text+'" konnte nicht eindeutig pseudonymisiert werden; stattdessen als Token ersetzt.');
+      }else if(partial && ['year-only','day-only'].includes(partial.precision)){
         warnings.push('"' + match.text + '" enthält keinen bestimmten Kalendertag und wird als Token ersetzt.');
       }else{
         warnings.push('Datum "'+match.text+'" konnte nicht sicher verschoben werden; stattdessen als Token ersetzt.');
@@ -181,7 +206,7 @@ export function maskText(
     const key=match.kind+':'+match.text; // exact spelling for a lossless restore
     const adjacent=source.slice(Math.max(0,match.start-1),match.start)+source.slice(match.end,match.end+1);
     const hyphenComponent=adjacent.includes('-');
-    const embedded=/[\p{L}\p{M}\p{N}]/u.test(adjacent);
+    const embedded=embeddedTerms.has(key);
     let token=existing.get(key);
     if(!token){
       const wantsSynthetic=spec?.mode==='synthetic' || (!spec && dateOptions.defaultReplacementMode==='synthetic');
