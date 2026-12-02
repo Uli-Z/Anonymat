@@ -26,6 +26,7 @@ function dictionary(names:readonly string[]):Set<string>{
 function hasPlaceContext(text:string,start:number):boolean{
   const before=text.slice(Math.max(0,start-64),start);
   return /(?:^|[^\p{L}])(?:in|nach|aus|bei|von|ausgehend von|wohnhaft in|geboren in|wohnort|geburtsort|ort|stadt|gemeinde|anschrift|adresse|plz|postleitzahl)\s*(?::|,)?\s*(?:der|dem|den)?\s*$/iu.test(before)
+    || /(?:^|[^\p{L}])(?:klinikum|klinik|krankenhaus|universitätsklinikum|universitaetsklinikum|gesundheitszentrum|medizinisches versorgungszentrum|mvz)\s+(?:(?:am|in|der|des)\s+)?$/iu.test(before)
     || /(?:^|[^\d])(?:\d{4,6})\s*$/u.test(before)
     || /(?:^|[^\p{L}])(?:aus der stadt|in der stadt|im raum)\s*$/iu.test(before);
 }
