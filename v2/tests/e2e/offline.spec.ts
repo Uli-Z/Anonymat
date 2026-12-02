@@ -28,7 +28,7 @@ test('optional Storage API failure does not block existing local rules',async({p
   });
   await page.goto(html);
   await page.evaluate(async()=>{
-    localStorage.setItem('anonymat-learning-consent-v1','on');
+    localStorage.removeItem('anonymat-learning-consent-v1');
     const request=indexedDB.open('anonymat-learned-rules',1);
     const db=await new Promise<IDBDatabase>((resolve,reject)=>{
       request.onupgradeneeded=()=>request.result.createObjectStore('rules',{keyPath:'key'});
@@ -37,6 +37,7 @@ test('optional Storage API failure does not block existing local rules',async({p
     await new Promise<void>((resolve,reject)=>{
       const tx=db.transaction('rules','readwrite');
       tx.objectStore('rules').put({key:'zorbelfix',term:'Zorbelfix',kind:'PERSON',updatedAt:Date.now()});
+      tx.objectStore('rules').put({key:'\u0000anonymat-memory-consent',consent:'on'});
       tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);
     });
     db.close();
