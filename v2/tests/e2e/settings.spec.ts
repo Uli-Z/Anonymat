@@ -101,7 +101,8 @@ test('number detection toggle persists and affects the next text',async({page})=
   await page.locator('.cm-content').fill('Die Länge beträgt 128 cm.');
   await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
   await expect(page.locator('.preview')).toContainText('[NUMBER_001] cm');
-  await page.getByRole('button',{name:/Neuer Text/}).click();
+  await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
+  await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   await expect(numbers).toBeChecked();
 });
