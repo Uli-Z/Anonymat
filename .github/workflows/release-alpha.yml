@@ -2,7 +2,7 @@ name: Publish alpha release
 
 on:
   push:
-    branches: [release/2.1.0-alpha.4]
+    branches: [release/2.1.0-alpha.5]
     paths:
       - .github/workflows/release-alpha.yml
       - RELEASE_NOTES.md
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: anonymat-alpha-2.1.0-alpha.4
+  group: anonymat-alpha-2.1.0-alpha.5
   cancel-in-progress: true
 
 permissions:
@@ -23,10 +23,10 @@ jobs:
   publish:
     # Only the trusted, same-repository release branch can publish.
     if: >-
-      github.ref == 'refs/heads/release/2.1.0-alpha.4' ||
+      github.ref == 'refs/heads/release/2.1.0-alpha.5' ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
-       github.event.pull_request.head.ref == 'release/2.1.0-alpha.4')
+       github.event.pull_request.head.ref == 'release/2.1.0-alpha.5')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -57,7 +57,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: alpha-4-browser-diagnostics
+          name: alpha-5-browser-diagnostics
           path: v2/test-results/
           if-no-files-found: ignore
       - name: Publish alpha single-file HTML
@@ -66,10 +66,10 @@ jobs:
         run: |
           set -euo pipefail
           RELEASE_SHA=$(git rev-parse HEAD)
-          BRANCH_SHA=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/2.1.0-alpha.4" --jq .object.sha)
+          BRANCH_SHA=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/2.1.0-alpha.5" --jq .object.sha)
           [[ "$RELEASE_SHA" == "$BRANCH_SHA" ]] || { echo "Superseded build; refusing to publish"; exit 1; }
           VERSION=$(node -p "require('./v2/package.json').version")
-          [[ "$VERSION" == "2.1.0-alpha.4" ]] || { echo "Unexpected alpha version"; exit 1; }
+          [[ "$VERSION" == "2.1.0-alpha.5" ]] || { echo "Unexpected alpha version"; exit 1; }
           cp v2/dist/index.html "anonymat-$VERSION.html"
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             echo "Release already exists; no changes made."
