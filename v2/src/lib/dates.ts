@@ -57,9 +57,9 @@ months.set('maerz',[{language:'de',month:3,short:false}]);
 months.set('mrz',[{language:'de',month:3,short:true}]);
 // Russian nominative forms for month/year expressions and common abbreviations.
 for(const [i,word] of ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'].entries()){
-  months.set(word,[{language:'ru',month:i+1,short:false}]);
+  months.set(clean(word),[{language:'ru',month:i+1,short:false}]);
 }
-for(const [word,month] of [['фев',2],['сен',9],['ноя',11]] as const)months.set(word,[{language:'ru',month,short:true}]);
+for(const [word,month] of [['фев',2],['сен',9],['ноя',11]] as const)months.set(clean(word),[{language:'ru',month,short:true}]);
 const weekdayWords=[...new Set(LANGUAGES.flatMap(lang=>[...WEEKDAYS[lang],...SHORT_WEEKDAYS[lang]]))]
   .sort((a,b)=>b.length-a.length);
 const weekdayPattern=weekdayWords.map(word=>word.replace(/[-/\\^$*+?.()|[\]{}]/g,'\\$&')).join('|');
