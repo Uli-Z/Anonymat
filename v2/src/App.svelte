@@ -91,7 +91,6 @@
   let consentDialog: HTMLDialogElement | undefined;
   let reviewDialog: HTMLDialogElement | undefined;
   let consentState = $state<'unknown'|'on'|'off'>('unknown');
-  let memoryReady = $derived(consentState!=='on' || memoryLoadState!=='loading');
   let learnedRules = $state<LearnedRule[]>([]);
   let pendingLearning = $state<LearnedRule[]>([]);
   let copyWarningDialog: HTMLDialogElement | undefined;
@@ -99,6 +98,7 @@
   let learningBusy = $state(false);
   let memoryLoadState=$state<'idle'|'loading'|'ready'|'error'>('idle');
   let memoryLoadGeneration=0;
+  let memoryReady = $derived(consentState!=='on' || memoryLoadState!=='loading');
   let rememberSelection=$state(false);
   let persistenceStatus=$state<'unknown'|'granted'|'not-granted'|'unavailable'>('unknown');
   function chooseRememberSelection(value:boolean):void{
