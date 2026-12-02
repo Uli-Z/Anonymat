@@ -29,15 +29,16 @@ describe('next release calendar regression cases',()=>{
     expect(masked.text).toBe('9 апреля');
     expect(restoreShiftedPartialDates(masked.text,masked.partialDates).text).toBe(source);
   });
-  it('tokenizes approximate months without inventing a day',()=>{
+  it('shifts approximate month intervals without inventing an exact day',()=>{
     for(const source of ['Anfang Januar','Mitte März 2026','Ende Dezember','early January','début janvier','principios de enero','в начале января']){
       const findings=detectPII(source).filter(hit=>hit.kind==='DATE');
       expect(findings.map(hit=>hit.text),source).toEqual([source]);
       const masked=maskText(source,findings,{}, {dateShiftEnabled:true,offsetDays:30});
-      expect(masked.text,source).toBe('[DATE_001]');
+      expect(masked.text,source).not.toContain('[DATE');
+      expect(masked.text,source).not.toBe(source);
       expect(masked.dates).toEqual([]);
-      expect(masked.partialDates).toEqual([]);
-      expect(restoreText(masked.text,masked.mapping).text).toBe(source);
+      expect(masked.partialDates[0]?.period).toBeDefined();
+      expect(restoreShiftedPartialDates(masked.text,masked.partialDates).text).toBe(source);
     }
     expect(scanPartialDates('Anfang der Behandlung')).toEqual([]);
   });
