@@ -1,4 +1,5 @@
 import {resolveNumericDateOrder} from './date-locale';
+import {markShiftedDate} from './date-markers';
 import type { RestorationObserver } from './restoration-spans';
 import { parseDate, scanDates, shiftIsoDay, calendarDayDifference, formatLike, WEEKDAYS, SHORT_WEEKDAYS, type NumericDateOrder, type DateReplacement } from './dates';
 import type { Finding, Kind } from './detect';
@@ -40,6 +41,8 @@ export interface RestoredResult {
 }
 export interface DateMaskOptions {
   dateShiftEnabled?: boolean;
+  /** App exports label shifted dates; low-level callers may omit markers. */
+  markShiftedDates?:boolean;
   offsetDays?: number;
   numericOrder?: NumericDateOrder;
   defaultReplacementMode?: 'token' | 'synthetic';
@@ -145,6 +148,7 @@ export function maskText(
 
   function appendReplacement(sourceStart:number,sourceEnd:number,value:string,mode:ReplacementSpan['mode']):void{
     appendUnchanged(sourceStart);
+    if(mode==='shift-date'&&dateOptions.markShiftedDates)value=markShiftedDate(value);
     replacementSpans.push({start:output.length,end:output.length+value.length,text:value,mode});
     output+=value;
     pos=sourceEnd;
