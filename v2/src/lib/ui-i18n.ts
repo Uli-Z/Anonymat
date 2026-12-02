@@ -113,6 +113,7 @@ const ENGLISH:Readonly<Record<string,string>>={
   "Gespeicherte Begriffe konnten nicht geladen werden. Bitte erneut versuchen.": "Stored terms could not be loaded. Please try again.",
   "Erneut laden": "Reload",
   "Dauerhaft merken": "Remember permanently",
+  "Diese Einstellung konnte nicht dauerhaft gespeichert werden. Sie gilt nur bis zum Neuladen.": "This setting could not be saved permanently. It applies until the page is reloaded.",
   "Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.": "Store the original term in this browser profile for future texts. May reactivate earlier saved rules.",
   "Oder die gesamte Auswahl neu zuordnen:": "Or reclassify the entire selection:",
   "Auswahl wird nur für diesen Text pseudonymisiert.": "Selection will be pseudonymized for this text only.",

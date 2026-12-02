@@ -180,10 +180,19 @@
   let selectionReplacementMode = $state<'default'|'token'|'synthetic'>('default');
   let bulkDeselectedIds = $state<string[]>([]);
   let reply = $state('');
-  let includeAIInstructions = $state(false);
+  function loadAIInstructionsPreference():boolean{
+    try{return localStorage.getItem('anonymat-ai-instructions-v1')==='yes';}
+    catch{return false;}
+  }
+  // Load before the first render, independently of other storage settings.
+  let includeAIInstructions = $state(loadAIInstructionsPreference());
+  let aiPreferenceStorageError=$state(false);
   function changeAIInstructions(value:boolean):void{
     includeAIInstructions=value;
-    try{localStorage.setItem('anonymat-ai-instructions-v1',value?'yes':'no');}catch{/* Session preference remains usable. */}
+    try{
+      localStorage.setItem('anonymat-ai-instructions-v1',value?'yes':'no');
+      aiPreferenceStorageError=localStorage.getItem('anonymat-ai-instructions-v1')!==(value?'yes':'no');
+    }catch{aiPreferenceStorageError=true;}
   }
   let notice = $state('');
   let maskedCopyFeedback = $state<'idle'|'success'|'error'>('idle');
@@ -311,7 +320,6 @@
       if(replacementPreference==='token'||replacementPreference==='synthetic')
         replacementDefault=replacementPreference;
       numericOrder=localStorage.getItem('anonymat-english-date-order-v1')==='locale-us'?'locale-us':'locale';
-      includeAIInstructions=localStorage.getItem('anonymat-ai-instructions-v1')==='yes';
       const detectionPreference=localStorage.getItem('anonymat-detection-v1');
       if(detectionPreference){
         const saved:unknown=JSON.parse(detectionPreference);
@@ -1548,6 +1556,9 @@
           <input type="checkbox" checked={includeAIInstructions} onchange={event=>changeAIInstructions(event.currentTarget.checked)}/>
           <span><strong>{t("Englische KI-Anweisung beim Kopieren voranstellen")}</strong><small>{t("Standardmäßig deaktiviert. Fügt dem kopierten Text eine englische Anweisung zum Umgang mit Pseudonymen und verschobenen Daten hinzu.")}</small></span>
         </label>
+        {#if aiPreferenceStorageError}
+          <p class="settings-note" role="status">{t("Diese Einstellung konnte nicht dauerhaft gespeichert werden. Sie gilt nur bis zum Neuladen.")}</p>
+        {/if}
         {#if includeAIInstructions}
           <details class="settings-details">
             <summary>{t("KI-Anweisung anzeigen")}</summary>

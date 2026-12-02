@@ -136,16 +136,20 @@ test('European default and persistent English-only US date preference',async({pa
 });
 
 test('AI instructions are off by default, configurable only in settings and persistent',async({page})=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async(value:string)=>{localStorage.setItem('test-ai-copy',value);}}});
+  });
+  await page.reload();
   const settings=page.locator('dialog.settings-dialog');
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   const toggle=settings.getByRole('checkbox',{name:/Englische KI-Anweisung beim Kopieren voranstellen/});
   await expect(toggle).not.toBeChecked();
   await toggle.check();
+  await expect(toggle).toBeChecked();
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('anonymat-ai-instructions-v1'))).toBe('yes');
   await settings.getByRole('button',{name:'Schließen',exact:true}).click();
-  await page.addInitScript(()=>{
-    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async(value:string)=>{localStorage.setItem('test-ai-copy',value);}}});
-  });
   await page.reload();
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('anonymat-ai-instructions-v1'))).toBe('yes');
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   await expect(toggle).toBeChecked();
   await settings.getByRole('button',{name:'Schließen',exact:true}).click();
@@ -218,4 +222,23 @@ test('number context controls change the integer limit and disable only automati
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   await expect(settings.getByRole('checkbox',{name:'Zahlen',exact:true})).not.toBeChecked();
   await expect(settings.getByRole('spinbutton',{name:'Ganze Zahlen bis einschließlich (Betrag) beibehalten'})).toHaveValue('25');
+});
+
+
+test('AI hint works for the current page even if saving that preference is blocked',async({page})=>{
+  await page.addInitScript(()=>{
+    const setItem=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(key==='anonymat-ai-instructions-v1')throw new Error('test blocked preference');
+      return setItem.call(this,key,value);
+    };
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  const settings=page.locator('dialog.settings-dialog');
+  const toggle=settings.getByRole('checkbox',{name:/Englische KI-Anweisung beim Kopieren voranstellen/});
+  await toggle.check();
+  await expect(toggle).toBeChecked();
+  await expect(settings).toContainText('Diese Einstellung konnte nicht dauerhaft gespeichert werden.');
+  await expect(settings.getByText('KI-Anweisung anzeigen')).toBeVisible();
 });

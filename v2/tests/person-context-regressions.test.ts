@@ -27,7 +27,11 @@ const cases: Array<[string,string[]]> = [
   ['Patientin heißt Anna   Müller.',['Anna   Müller']],
   ['Frau Koch. Der Koch sagte etwas.',['Koch']],
   ['Müller hat angerufen.',['Müller']],
-  ['Herr Morgen.',['Morgen']]
+  ['Herr Morgen.',['Morgen']],
+  ['Herr A. Müller meldete sich.',['A. Müller']],
+  ['Prof. Dr. A. B. Schmidt.',['A. B. Schmidt']],
+  ['Herr Qazmirek- bitte zurückrufen.',['Qazmirek']],
+  ['Frau O’Connor.',['O’Connor']]
 ];
 
 describe('contextual names: synthetic positive and negative regressions',()=>{
@@ -57,5 +61,23 @@ describe('contextual names: synthetic positive and negative regressions',()=>{
     if(!expected.length)expect(names).toEqual([]);
     const masked=maskText(source,active);
     expect(restoreText(masked.text,masked.mapping).text).toBe(source);
+  });
+});
+
+
+describe('additional review boundaries',()=>{
+  it('does not absorb a following capitalized word after a known international surname',()=>{
+    const source='Herr Özdemir Entzündung.';
+    const hits=scanPersonNames(source).filter(hit=>hit.confidence!=='review');
+    expect(hits.some(hit=>hit.text==='Özdemir')).toBe(true);
+    expect(hits.some(hit=>hit.text.includes('Entzündung'))).toBe(false);
+  });
+  it('offers the surname prefix of hyphenated personal compounds for review',()=>{
+    const hits=scanPersonNames('Müller-Familie und Schmidt-Haushalt.');
+    expect(hits).toEqual(expect.arrayContaining([
+      expect.objectContaining({text:'Müller',confidence:'review',kind:'LAST_NAME'}),
+      expect.objectContaining({text:'Schmidt',confidence:'review',kind:'LAST_NAME'})
+    ]));
+    expect(hits.filter(hit=>hit.confidence!=='review')).toEqual([]);
   });
 });
