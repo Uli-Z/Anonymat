@@ -133,3 +133,39 @@ test('European default and persistent English-only US date preference',async({pa
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   await expect(order).toHaveValue('locale-us');
 });
+
+test('AI instructions are off by default, configurable only in settings and persistent',async({page})=>{
+  const settings=page.locator('dialog.settings-dialog');
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  const toggle=settings.getByRole('checkbox',{name:/Englische KI-Anweisung beim Kopieren voranstellen/});
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await settings.getByRole('button',{name:'Schließen',exact:true}).click();
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async(value:string)=>{localStorage.setItem('test-ai-copy',value);}}});
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  await expect(toggle).toBeChecked();
+  await settings.getByRole('button',{name:'Schließen',exact:true}).click();
+  await page.locator('.cm-content').fill('Kontakt test@example.org');
+  await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
+  await expect(page.locator('.result-notices').getByRole('checkbox')).toHaveCount(0);
+  await page.getByRole('button',{name:'Text kopieren'}).click();
+  expect(await page.evaluate(()=>localStorage.getItem('test-ai-copy'))).toContain('Calendar dates and month expressions in square brackets');
+});
+test('standalone months and full dates are marked and restored from bracketed French output',async({page})=>{
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  const settings=page.locator('dialog.settings-dialog');
+  await settings.locator('#date-shift-mode').selectOption('manual');
+  await settings.locator('#date-offset').fill('42');
+  await settings.getByRole('button',{name:'Schließen',exact:true}).click();
+  await page.locator('.cm-content').fill('August wurde er verlegt. Am 10.12.2024 wurde er entlassen.');
+  await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
+  await expect(page.locator('.preview')).toContainText('[September] wurde er verlegt.');
+  await expect(page.locator('.preview')).toContainText('[21.01.2025]');
+  await page.getByRole('button',{name:'Text kopieren'}).click();
+  await page.getByRole('button',{name:'KI-Antwort einfügen'}).click();
+  await page.getByRole('textbox',{name:'KI-Antwort mit Platzhaltern'}).fill('En [septembre], puis le [21/01/2025].');
+  await expect(page.locator('.restore-preview')).toContainText('En août, puis le 10/12/2024.');
+});
