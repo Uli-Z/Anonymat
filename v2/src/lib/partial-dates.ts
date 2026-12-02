@@ -8,7 +8,7 @@ import type { RestorationObserver } from './restoration-spans';
  * Other incomplete expressions still use reversible tokens.
  */
 import { isClinicalMeasurement } from './clinical-context';
-import {resolveNumericDateOrder,usesLocalePolicy,type FixedDateOrder} from './date-locale';
+import {isEnglishDateContext,resolveNumericDateOrder,usesLocalePolicy,type FixedDateOrder} from './date-locale';
 import {
   MONTHS, SHORT_MONTHS, scanDates, shiftIsoDay, calendarDayDifference,
   type DateLanguage, type NumericDateOrder
@@ -82,7 +82,7 @@ function numericContext(source:string,index:number,body:string):boolean{
   return /(?:\bam|\bvom|\bzum|\bseit|\bbis|\bab|\bon|\ble|\bel|\bdu|\bau|\bdesde|\bhasta)\s*$/iu.test(source.slice(Math.max(0,index-15),index));
 }
 function getParsed(
-  source:string,kind:typeof scanners[number]['kind'],full:string,start:number,options:PartialDateOptions,resolvedOrder:FixedDateOrder,knownDayMonths:ReadonlySet<string>
+  source:string,kind:typeof scanners[number]['kind'],full:string,start:number,options:PartialDateOptions,resolvedOrder:FixedDateOrder,knownDayMonths:ReadonlySet<string>,englishContext:boolean
 ):PartialMatch|null{
   const base={start,end:start+full.length,text:full,language:'de' as DateLanguage,
     style:'day-first' as PartialStyle,month:0};
@@ -143,7 +143,7 @@ function getParsed(
   if(kind==='month-year'){
     const p=/^([\p{L}]{3,}\.?)(?:\s+(de))?\s+(\d{4})$/iu.exec(full);
     if(!p)return null;
-    const month=monthInfo(p[1],p[2]?'es':resolveNumericDateOrder('locale-us',source)==='MDY'?'en':/^[a-zà-ÿ]/u.test(p[1])?'fr':undefined);
+    const month=monthInfo(p[1],p[2]?'es':englishContext?'en':/^[a-zà-ÿ]/u.test(p[1])?'fr':undefined);
     if(!month||+p[3]<1000)return null;
     return {...base,precision:'month-year',style:'month-year',month:month.month,year:+p[3],
       language:month.language,short:month.short,monthDot:p[1].endsWith('.')};
@@ -162,7 +162,7 @@ function getParsed(
   }
   if(kind==='context-month'){
     const cue=source.slice(Math.max(0,start-12),start);
-    const hint:DateLanguage|undefined=/\bim\s*$/iu.test(cue)?'de':/\b(?:in)\s*$/iu.test(cue)&&resolveNumericDateOrder('locale-us',source)==='MDY'?'en':/\ben\s*$/iu.test(cue)?'fr':undefined;
+    const hint:DateLanguage|undefined=/\bim\s*$/iu.test(cue)?'de':/\b(?:in)\s*$/iu.test(cue)&&englishContext?'en':/\ben\s*$/iu.test(cue)?'fr':undefined;
     const month=monthInfo(full,hint);
     if(!month)return null;
     return {...base,precision:'month-only',style:'month-only',month:month.month,
@@ -194,9 +194,17 @@ function getParsed(
 /** Positions refer to the exact identified sub-expression; context words stay outside. */
 export function scanPartialDates(source:string,options:PartialDateOptions={}):PartialMatch[]{
   const full=scanDates(source,{numericOrder:options.numericOrder,shiftedIsos:options.shiftedFullDates});
-  const resolvedOrder=resolveNumericDateOrder(options.numericOrder,source);
+  // Compute language evidence once per document, not once per candidate.
+  const englishContext=isEnglishDateContext(source);
+  const resolvedOrder=options.numericOrder==='locale-us'?(englishContext?'MDY':'DMY'):resolveNumericDateOrder(options.numericOrder,source);
   const knownDayMonths=new Set((options.shiftedPartialDates??[]).map(iso=>iso.slice(5)));
-  const protectedSpans=[...full.matches,...full.issues];
+  const protectedSpans=[...full.matches,...full.issues].sort((a,b)=>a.start-b.start);
+  // scanDates produces non-overlapping spans; find the first ending after start.
+  function overlapsFull(start:number,end:number):boolean{
+    let lo=0,hi=protectedSpans.length;
+    while(lo<hi){const mid=(lo+hi)>>>1;if(protectedSpans[mid].end<=start)lo=mid+1;else hi=mid;}
+    return lo<protectedSpans.length&&protectedSpans[lo].start<end;
+  }
   const proposals:PartialMatch[]=[];
   for(const scanner of scanners)for(const hit of source.matchAll(scanner.re)){
     const rawBody=hit.groups?.body;
@@ -211,15 +219,15 @@ export function scanPartialDates(source:string,options:PartialDateOptions={}):Pa
     const start=(hit.index??0)+hit[0].indexOf(body);
     // Reject incomplete prefixes of full calendar dates, including bad dates.
     const end=start+body.length;
-    if(protectedSpans.some(span=>start<span.end&&span.start<end))continue;
+    if(overlapsFull(start,end))continue;
     if(scanner.kind.startsWith('numeric-') && isClinicalMeasurement(source,start,end))continue;
-    const parsed=getParsed(source,scanner.kind,body,start,options,resolvedOrder,knownDayMonths);
+    const parsed=getParsed(source,scanner.kind,body,start,options,resolvedOrder,knownDayMonths,englishContext);
     if(parsed)proposals.push(parsed);
   }
   proposals.sort((a,b)=>a.start-b.start||(b.end-b.start)-(a.end-a.start));
   const kept:PartialMatch[]=[];
   for(const hit of proposals){
-    if(!kept.some(other=>hit.start<other.end&&other.start<hit.end))kept.push(hit);
+    if(!kept.length||kept[kept.length-1].end<=hit.start)kept.push(hit);
   }
   return kept.sort((a,b)=>a.start-b.start);
 }
