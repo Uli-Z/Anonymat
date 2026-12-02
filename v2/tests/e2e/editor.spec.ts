@@ -362,3 +362,17 @@ test('copy stays visible while reviewing long output and confirms only successfu
   await expect(page.getByText('Automatisches Kopieren nicht verfügbar. Bitte Text manuell auswählen.')).toBeVisible();
   await expect(button).not.toContainText('Kopiert!');
 });
+
+test('restoration screen highlights unresolved placeholders and new data, not restored originals',async({page})=>{
+  await page.locator('.cm-content').fill('Frau Müller antwortete.');
+  await reveal(page);
+  const reply=page.getByRole('textbox',{name:'KI-Antwort mit Platzhaltern'});
+  await reply.fill('Frau [PERSON_001]; [PERSON_999]; anna@example.org');
+  const preview=page.locator('.restore-preview');
+  await expect(preview).toContainText('Frau Müller; [PERSON_999]; anna@example.org');
+  await expect(preview.locator('.restore-review-mark')).toHaveText(['[PERSON_999]','anna@example.org']);
+  await reply.fill('Frau [PERSON_001].');
+  await expect(preview).toContainText('Frau Müller.');
+  await expect(page.getByText('Keine weiteren Auffälligkeiten erkannt. Bitte den Text trotzdem prüfen.')).toBeVisible();
+  await expect(preview.locator('.restore-review-mark')).toHaveCount(0);
+});
