@@ -81,7 +81,7 @@ export function detectPII(text:string,numericOrder:NumericDateOrder='auto',enabl
   // an equally uncertain slash signature is consistently a surname proposal.
   for(const hit of scanContextMarkers(text))add(hit.kind,hit.start,hit.text,hit.confidence);
   for(const hit of scanPersonNames(text))add(hit.kind,hit.start,hit.text,hit.confidence);
-  if(enableCities)for(const hit of scanCities(text))add('CITY',hit.start,hit.text);
+  if(enableCities)for(const hit of scanCities(text))add('CITY',hit.start,hit.text,hit.confidence);
   // Numbers are the last-resort fallback. A longer "number" such as
   // "-10.01.2025" must never outrank a valid DATE, ID, address or other
   // recognized entity just because it includes a leading dash.
