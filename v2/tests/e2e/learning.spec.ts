@@ -48,7 +48,6 @@ test('stored rules survive reload and can be deleted without an auto-apply check
   // slower browsers may otherwise race the page teardown.
   await expect.poll(async()=>{
     return page.evaluate(async()=>{
-      if(localStorage.getItem('anonymat-learning-consent-v1')!=='on')return false;
       const request=indexedDB.open('anonymat-learned-rules',1);
       return new Promise<boolean>(resolve=>{
         request.onerror=()=>resolve(false);
@@ -56,13 +55,15 @@ test('stored rules survive reload and can be deleted without an auto-apply check
           const db=request.result;
           const tx=db.transaction('rules','readonly');
           const rule=tx.objectStore('rules').get('zorbel');
-          rule.onsuccess=()=>resolve(rule.result?.term==='Zorbel');
-          rule.onerror=()=>resolve(false);
-          tx.oncomplete=()=>db.close();
+          const consent=tx.objectStore('rules').get('\u0000anonymat-memory-consent');
+          tx.oncomplete=()=>{resolve(rule.result?.term==='Zorbel'&&consent.result?.consent==='on');db.close();};
+          tx.onerror=()=>{db.close();resolve(false);};
         };
       });
     });
   }).toBe(true);
+  // Simulate file:// localStorage being unavailable after reload while IDB survives.
+  await page.evaluate(()=>localStorage.removeItem('anonymat-learning-consent-v1'));
   await page.reload();
   // The IndexedDB rules are loaded asynchronously on startup; wait for that
   // state before testing detection in a new document.
@@ -100,6 +101,9 @@ test('old stored suggestions become active rules without repeated confirmation',
     });
     db.close();
   });
+  // The legacy preference is explicitly present on migration; this test is
+  // about compatibility with old rule records, not file:// localStorage.
+  await page.addInitScript(()=>localStorage.setItem('anonymat-learning-consent-v1','on'));
   await page.reload();
   await page.locator('.cm-content').fill('Zorbel, Bexima und Crenala.');
   await expect(page.locator('.cm-anonymat-active')).toHaveCount(3);
