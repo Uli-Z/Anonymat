@@ -38,7 +38,8 @@ test('new text restores the default automatic date shift', async ({page}) => {
   await settings.getByRole('checkbox', {name:/Kalenderdaten verschieben/}).uncheck();
   await settings.getByRole('button', {name:'Schließen', exact:true}).click();
   await page.locator('.cm-content').fill('Bitte prüfen');
-  await page.getByRole('button', {name:/Neuer Text/}).click();
+  await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
+  await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await page.getByRole('button', {name:'Einstellungen öffnen'}).click();
   await expect(settings.getByRole('checkbox', {name:/Kalenderdaten verschieben/})).toBeChecked();
   await expect(settings.locator('#date-shift-mode')).toHaveValue('random');
@@ -53,10 +54,11 @@ test('yearless day/month shifts automatically and restores without a reference-y
   await settings.getByRole('button',{name:'Schließen',exact:true}).click();
 
   await page.locator('.cm-content').fill('Der Termin ist am 11. November.');
-  await page.getByRole('button',{name:/Ergebnis prüfen/}).click();
+  await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
   await expect(page.locator('.preview')).toContainText('11. Dezember');
   await expect(page.locator('.preview')).not.toContainText('[DATE');
   await page.getByRole('button',{name:'Text kopieren'}).click();
+  await page.getByRole('button',{name:'KI-Antwort einfügen'}).click();
   await page.getByRole('textbox',{name:'KI-Antwort mit Platzhaltern'}).fill('Le rendez-vous est le 11 décembre.');
   await expect(page.locator('.restore-preview')).toContainText('11 novembre');
 });
@@ -66,7 +68,7 @@ test('source editor stays the same height while findings change',async({page})=>
   const input=page.locator('.cm-content');
   const height=await editor.evaluate(el=>el.getBoundingClientRect().height);
   await input.fill('Frau Anna Müller, anna@example.org');
-  await expect(page.getByRole('button',{name:/Ergebnis prüfen/})).toBeEnabled();
+  await expect(page.getByRole('button',{name:/Pseudonymisierten Text prüfen/})).toBeEnabled();
   const heightAfter=await editor.evaluate(el=>el.getBoundingClientRect().height);
   expect(Math.abs(heightAfter-height)).toBeLessThan(2);
   await expect(page.locator('dialog.findings-dialog')).not.toBeVisible();
@@ -88,15 +90,16 @@ test('number detection toggle persists and affects the next text',async({page})=
   await expect(settings.locator('details').filter({hasText:'Weitere Kategorien einzeln einstellen'})).toHaveCount(0);
   await settings.getByRole('button',{name:'Schließen',exact:true}).click();
   await page.locator('.cm-content').fill('Die Länge beträgt 128 cm.');
-  await page.getByRole('button',{name:/Ergebnis prüfen/}).click();
+  await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
   await expect(page.locator('.preview')).toContainText('128 cm');
-  await page.getByRole('button',{name:/Neuer Text/}).click();
+  await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
+  await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   await expect(numbers).not.toBeChecked();
   await numbers.check();
   await settings.getByRole('button',{name:'Schließen',exact:true}).click();
   await page.locator('.cm-content').fill('Die Länge beträgt 128 cm.');
-  await page.getByRole('button',{name:/Ergebnis prüfen/}).click();
+  await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
   await expect(page.locator('.preview')).toContainText('[NUMBER_001] cm');
   await page.getByRole('button',{name:/Neuer Text/}).click();
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
