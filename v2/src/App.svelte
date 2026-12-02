@@ -75,6 +75,18 @@
   let copyWarningDialog: HTMLDialogElement | undefined;
   let copyWarningAcceptedJob = -1;
   let learningBusy = $state(false);
+  let rememberSelection=$state(false);
+  let persistenceStatus=$state<'unknown'|'granted'|'not-granted'|'unavailable'>('unknown');
+  function chooseRememberSelection(value:boolean):void{
+    rememberSelection=value;
+    try{localStorage.setItem('anonymat-remember-selection-v1',value?'yes':'no');}catch{/* session only */}
+  }
+  async function requestPersistentStorage():Promise<void>{
+    try{
+      if(!navigator.storage?.persist){persistenceStatus='unavailable';return;}
+      persistenceStatus=await navigator.storage.persist()?'granted':'not-granted';
+    }catch{persistenceStatus='unavailable';}
+  }
   let reviewPromptHandled = false;
   let reviewPromptTimer: number | undefined;
   let markedEditor: MarkedEditor | undefined;
@@ -155,12 +167,14 @@
     if(learningBusy)return;
     if(!enabled){
       pendingLearning=[];
+      chooseRememberSelection(false);
       consentState='off';
       try{localStorage.setItem('anonymat-learning-consent-v1','off');}catch{memoryFailure();}
       consentDialog?.close();
       return;
     }
     learningBusy=true;
+    void requestPersistentStorage();
     const queued=[...pendingLearning];
     try{
       const saved=await loadLearnedRules();
@@ -179,6 +193,8 @@
     try{
       const value=localStorage.getItem('anonymat-learning-consent-v1');
       if(value==='on'||value==='off')pref=value;
+      const remember=localStorage.getItem('anonymat-remember-selection-v1');
+      rememberSelection=remember==='yes';
       const replacementPreference=localStorage.getItem('anonymat-replacement-default-v1');
       if(replacementPreference==='token'||replacementPreference==='synthetic')
         replacementDefault=replacementPreference;
@@ -196,13 +212,15 @@
       }
     }catch{ /* Private browsing can restrict site storage. */ }
     consentState=pref;
+    if(navigator.storage?.persisted)void navigator.storage.persisted().then(granted=>{if(!cancelled)persistenceStatus=granted?'granted':'not-granted';}).catch(()=>{if(!cancelled)persistenceStatus='unavailable';});
+    else persistenceStatus='unavailable';
     let firstRunAccepted=false;
     try{firstRunAccepted=localStorage.getItem(FIRST_RUN_ACK_KEY)==='accepted';}
     catch{ /* A blocked store means the warning will reappear on reload. */ }
     if(!firstRunAccepted)firstRunDialog?.showModal();
     if(pref==='on'){
       void loadLearnedRules().then(rules=>{
-        if(!cancelled)learnedRules=rules;
+        if(!cancelled && consentState==='on')learnedRules=mergeRemembered(rules,learnedRules);
       }).catch(()=>{if(!cancelled){consentState='off';memoryFailure();}});
     }
     return ()=>{
@@ -224,12 +242,13 @@
     }
   }
   function recordLearning(term:string,kind:Kind):void{
+    if(!rememberSelection)return;
     const rule=makeRule(term,kind);
     if(!rule)return;
     if(consentState==='on'){
       learnedRules=mergeRemembered(learnedRules,[rule]);
       void saveLearnedRules([rule]).catch(memoryFailure);
-    }else if(consentState==='unknown'){
+    }else{
       pendingLearning=mergeRemembered(pendingLearning,[rule]);
       if(!consentDialog?.open)consentDialog?.showModal();
     }
@@ -249,11 +268,9 @@
       notice=t("Regel aus dem lokalen Gedächtnis gelöscht. Markierungen im aktuellen Text können durch andere Regeln bestehen bleiben.");
     }catch{memoryFailure();}
   }
-  function clearMemory():void{
+  async function clearMemory():Promise<void>{
     if(!window.confirm(t("Alle dauerhaft gelernten Begriffe aus diesem Browser löschen?")))return;
-    learnedRules=[];
-    pendingLearning=[];
-    void clearLearnedRules().catch(memoryFailure);
+    try{await clearLearnedRules();learnedRules=[];pendingLearning=[];}catch{memoryFailure();}
   }
   function scheduleReviewPrompt(jobId:number,document:ReviewedDocument):void{
     window.clearTimeout(reviewPromptTimer);
@@ -539,7 +556,7 @@
     menu = null;
     quickAction = null;
     selectedRange = {from: 0, to: 0};
-    notice = t("Auswahl wird pseudonymisiert. Bei aktiviertem Gedächtnis gilt die Regel auch für spätere Texte.");
+    notice = t(rememberSelection?"Auswahl wird pseudonymisiert. Bei aktiviertem Gedächtnis gilt die Regel auch für spätere Texte.":"Auswahl wird nur für diesen Text pseudonymisiert.");
   }
 
   function addManual(kind: Kind): void {
@@ -1222,6 +1239,7 @@
     <div class="settings-body">
       <p>{t('Die Mustererkennung hat')} {pendingGroups.length} {t('mögliche personenbezogene Begriffe gefunden. Sie wurden noch nicht pseudonymisiert.')}</p>
       <p>{t("Du kannst alle übernehmen oder die Vorschläge einzeln prüfen.")}</p>
+      <label class="remember-selection"><input type="checkbox" checked={rememberSelection} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}</span></label>
       <p class="settings-note">{t("Bitte prüfe auch bei einer Sammelübernahme den vollständigen Ergebnistext.")}</p>
     </div>
     <div class="review-actions">
@@ -1386,9 +1404,12 @@
         <h3 id="settings-learning">{t("Gelernte Ersetzungen")}</h3>
         <label class="settings-toggle">
           <input type="checkbox" checked={consentState==='on'} onchange={event=>{void enableMemory(event.currentTarget.checked);}} />
-          <span><strong>{t("Manuelle Ersetzungen merken")}</strong><small>{t("Bestätigte Begriffe werden künftig automatisch pseudonymisiert. Die Originalbegriffe bleiben lokal im Browserprofil gespeichert.")}</small></span>
+          <span><strong>{t("Manuelle Ersetzungen merken")}</strong><small>{t("Dauerhaft gemerkte Begriffe werden künftig automatisch pseudonymisiert. Die Originalbegriffe bleiben lokal im Browserprofil gespeichert.")}</small></span>
         </label>
         {#if consentState==='on'}
+          <p class="settings-note">{t("Nur Begriffe mit aktivierter Option „Dauerhaft merken“ werden neu gespeichert.")}</p>
+          <p class="settings-note">{t(persistenceStatus==='granted'?"Der Browser hat persistenten Speicher gewährt.":persistenceStatus==='unavailable'?"Persistenter Speicherschutz ist in diesem Browser nicht verfügbar.":persistenceStatus==='not-granted'?"Der Browser kann gespeicherte Daten automatisch löschen.":"Der Schutz des lokalen Speichers ist noch nicht geprüft.")}</p>
+          {#if persistenceStatus!=='granted'}<button type="button" class="secondary-button" onclick={()=>void requestPersistentStorage()}>{t("Persistenten Speicher anfragen")}</button>{/if}
           <p class="settings-note">{learnedRules.length} {learnedRules.length===1?t('gespeicherter Begriff. Er wird in zukünftigen Texten automatisch pseudonymisiert.'):t('gespeicherte Begriffe. Sie werden in zukünftigen Texten automatisch pseudonymisiert.')}</p>
           {#if learnedRules.length}
             <div class="learned-list">
@@ -1464,11 +1485,13 @@
             <option value="synthetic">{t("Pseudonym (Namen und Orte)")}</option>
           </select>
         </label>
+        <label class="remember-selection"><input type="checkbox" checked={rememberSelection} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}</span></label>
         <div class="selection-bulk-actions">
           <button type="button" class="selection-bulk-confirm" disabled={!bulkChosenHits.length} onclick={()=>applyBulkSelection('mask')}>{t("Ausgewählte pseudonymisieren")} ({bulkChosenHits.length})</button>
           <button type="button" class="selection-bulk-ignore" disabled={!bulkChosenHits.length} onclick={()=>applyBulkSelection('exclude')}>{t("Ausgewählte nicht ersetzen")}</button>
         </div>
       {:else}
+      <label class="remember-selection"><input type="checkbox" checked={rememberSelection} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}</span></label>
       <label class="selection-mode-control">
         {t("Ersetzen durch")}
         <select aria-label={t("Ersetzung für Textauswahl")} bind:value={selectionReplacementMode}>
@@ -1511,6 +1534,7 @@
         {/each}
       </select>
       <div class="hit-actions">
+        <label class="remember-selection"><input type="checkbox" checked={rememberSelection} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}</span></label>
         {#if !isActive(selectedHit)}
           <p class="hit-status hit-status-review">{t("Vorschlag – noch nicht pseudonymisiert")}</p>
           <button type="button" onclick={() => restoreOne(selectedHit!)}>{t("Vorschlag übernehmen")}</button>
