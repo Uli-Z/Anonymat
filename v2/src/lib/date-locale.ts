@@ -10,16 +10,22 @@ const signals={
   fr:'le la les un une des du de au aux et est était été a ont avec dans après avant depuis puis vers chez transféré transfert transférée hospitalisé hospitalisée retour retourné patient patiente monsieur madame pour son sa ses janvier février mars avril mai juin juillet août septembre octobre novembre décembre',
   es:'el la los las un una unos unas de del al y es fue fueron ha han con después antes desde hasta para por su sus traslado trasladado trasladada ingreso alta paciente hospital señor señora enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'
 } as const;
-const sets=Object.fromEntries(Object.entries(signals).map(([lang,words])=>[lang,new Set(words.split(' '))])) as Record<keyof typeof signals,Set<string>>;
+type Language=keyof typeof signals;
+const uniqueSignals=new Map<string,Language|null>();
+for(const lang of Object.keys(signals) as Language[]){
+  for(const word of new Set(signals[lang].split(' '))){
+    uniqueSignals.set(word,uniqueSignals.has(word)?null:lang);
+  }
+}
 export function isEnglishDateContext(text:string):boolean{
-  const words=text.toLowerCase().match(/[\p{L}\p{M}]+/gu)??[];
   const scores={en:0,de:0,fr:0,es:0};
   let cyrillic=0;
-  for(const word of words){
-    if(/\p{Script=Cyrillic}/u.test(word)){cyrillic++;continue;}
-    const matched=(Object.keys(sets) as (keyof typeof sets)[]).filter(lang=>sets[lang].has(word));
-    // Words shared by languages (August, patient, hospital, etc.) carry no weight.
-    if(matched.length===1)scores[matched[0]]++;
+  // Stream tokens and use a single lookup per word; avoid a temporary array
+  // of all words and per-word object/array allocations on large documents.
+  for(const match of text.toLowerCase().matchAll(/[\p{L}\p{M}]+/gu)){
+    const word=match[0],language=uniqueSignals.get(word);
+    if(language)scores[language]++;
+    else if(/\p{Script=Cyrillic}/u.test(word))cyrillic++;
   }
   return scores.en>=2 && scores.en>=Math.max(scores.de,scores.fr,scores.es,cyrillic)+2;
 }
