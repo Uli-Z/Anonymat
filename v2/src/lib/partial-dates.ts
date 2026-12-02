@@ -3,8 +3,9 @@ import type { RestorationObserver } from './restoration-spans';
  * Partial calendar expressions: dates containing a day and month can be
  * shifted against a fixed, internal leap year (2000). The original year is
  * intentionally not guessed, displayed or added to the exported text.
- * Other incomplete expressions cannot carry a meaningful day-based offset
- * and stay protected by tokens.
+ * Month periods are shifted as intervals and rendered at comparable precision.
+ * Their exact interval and original wording are retained locally for restoration.
+ * Other incomplete expressions still use reversible tokens.
  */
 import { isClinicalMeasurement } from './clinical-context';
 import {resolveNumericDateOrder,usesLocalePolicy,type FixedDateOrder} from './date-locale';
@@ -15,15 +16,18 @@ import {
 
 export type PartialPrecision='day-month'|'month-year'|'month-only'|'day-only'|'year-only'|'ambiguous';
 export type PartialStyle='numeric'|'day-first'|'month-first'|'month-year'|'year-month'|'month-only'|'day-only'|'year-only';
+export type MonthPart='early'|'mid'|'late'|'whole';
+export interface MonthPeriod{month:number;year?:number;part:MonthPart}
 export interface PartialMatch{
   start:number;end:number;text:string;precision:PartialPrecision;
   language:DateLanguage;style:PartialStyle;month:number;day?:number;year?:number;
   separator?:string;endDot?:boolean;dayDot?:boolean;padDay?:boolean;padMonth?:boolean;
-  short?:boolean;monthDot?:boolean;reason?:string;
+  short?:boolean;monthDot?:boolean;reason?:string;approximation?:Exclude<MonthPart,'whole'>;
 }
 export interface PartialDateOptions{numericOrder?:NumericDateOrder;offsetDays?:number;shiftedFullDates?:readonly string[];shiftedPartialDates?:readonly string[]}
 export interface ShiftedPartial{
   original:string;shifted:string;originalIso:string;shiftedIso:string;
+  period?:{original:MonthPeriod;shifted:MonthPeriod;originalStart:string;originalEnd:string;shiftedStart:string;shiftedEnd:string;language:DateLanguage};
 }
 export interface PartialRestoreResult{text:string;warnings:string[];changed:number}
 type MonthInfo={language:DateLanguage;month:number;short:boolean};
@@ -49,8 +53,8 @@ for(const [word,month] of [['фев',2],['сен',9],['ноя',11]] as const)
   aliases.set(clean(word),[{language:'ru',month,short:true}]);
 const left='(?<![\\p{L}\\p{N}])',right='(?![\\p{L}\\p{N}])';
 const scanners=[
-  // Approximate dates do not imply a particular calendar day. Mask the complete phrase.
-  {kind:'approx-month',re:new RegExp(left+'(?<body>(?:Anfang|Mitte|Ende|early|mid[- ]?|late|début|milieu|fin|principios de|mediados de|finales de|начало|середина|конец|в начале|в середине|в конце)(?:\\s+(?:de|du|of))?[-\\s]*[\\p{L}]{3,}(?:\\s+\\d{4})?)'+right,'giu')},
+  // Approximate dates represent a coarse interval, never an asserted exact day.
+  {kind:'approx-month',re:new RegExp(left+'(?<body>(?:Anfang|Mitte|Ende|early|mid[- ]?|late|début|milieu|mi(?=-)|fin|principios de|mediados de|finales de|начало|середина|конец|в начале|в середине|в конце)(?:\\s+(?:de|du|of))?[-\\s]*[\\p{L}]{3,}(?:\\s+\\d{4})?)'+right,'giu')},
   // All patterns require month or day and are excluded if part of a full date.
   {kind:'numeric-day',re:new RegExp(left+'(?<body>\\d{1,2}[./]\\d{1,2}\\.?)'+right,'gu')},
   {kind:'day-text',re:new RegExp(left+'(?<body>\\d{1,2}\\.?\\s+(?:de\\s+)?[\\p{L}]{3,}\\.?)'+right,'giu')},
@@ -84,10 +88,17 @@ function getParsed(
     style:'day-first' as PartialStyle,month:0};
   if(kind==='approx-month'){
     const p=/([\p{L}]{3,})(?:\s+(\d{4}))?$/u.exec(full);
-    const month=p?monthInfo(p[1]):null;
-    if(!month)return null;
-    return {...base,precision:p?.[2]?'month-year':'month-only',style:p?.[2]?'month-year':'month-only',
-      month:month.month,year:p?.[2]?+p[2]:undefined,language:month.language};
+    if(!p)return null;
+    const prefix=full.slice(0,p.index).trim().toLocaleLowerCase().replace(/[-\s]+$/u,'');
+    const language:DateLanguage=/^(anfang|mitte|ende)/u.test(prefix)?'de':
+      /^(early|mid|late)/u.test(prefix)?'en':/^(début|milieu|mi$|fin)/u.test(prefix)?'fr':
+      /^(principios|mediados|finales)/u.test(prefix)?'es':'ru';
+    const month=monthInfo(p[1],language);
+    if(!month||month.language!==language)return null;
+    const approximation:Exclude<MonthPart,'whole'>=/^(anfang|early|début|principios|начало|в начале)/u.test(prefix)?'early':
+      /^(mitte|mid|milieu|mi$|mediados|середина|в середине)/u.test(prefix)?'mid':'late';
+    return {...base,precision:p[2]?'month-year':'month-only',style:p[2]?'month-year':'month-only',
+      month:month.month,year:p[2]?+p[2]:undefined,language,approximation};
   }
   if(kind==='numeric-day'){
     const p=/^(\d{1,2})([./])(\d{1,2})(\.)?$/.exec(full);
@@ -132,7 +143,7 @@ function getParsed(
   if(kind==='month-year'){
     const p=/^([\p{L}]{3,}\.?)(?:\s+(de))?\s+(\d{4})$/iu.exec(full);
     if(!p)return null;
-    const month=monthInfo(p[1],p[2]?'es':undefined);
+    const month=monthInfo(p[1],p[2]?'es':resolveNumericDateOrder('locale-us',source)==='MDY'?'en':/^[a-zà-ÿ]/u.test(p[1])?'fr':undefined);
     if(!month||+p[3]<1000)return null;
     return {...base,precision:'month-year',style:'month-year',month:month.month,year:+p[3],
       language:month.language,short:month.short,monthDot:p[1].endsWith('.')};
@@ -150,7 +161,9 @@ function getParsed(
     return {...base,precision:'day-only',style:'day-only',day,month:0};
   }
   if(kind==='context-month'){
-    const month=monthInfo(full);
+    const cue=source.slice(Math.max(0,start-12),start);
+    const hint:DateLanguage|undefined=/\bim\s*$/iu.test(cue)?'de':/\b(?:in)\s*$/iu.test(cue)&&resolveNumericDateOrder('locale-us',source)==='MDY'?'en':/\ben\s*$/iu.test(cue)?'fr':undefined;
+    const month=monthInfo(full,hint);
     if(!month)return null;
     return {...base,precision:'month-only',style:'month-only',month:month.month,
       language:month.language,short:month.short,monthDot:full.endsWith('.')};
