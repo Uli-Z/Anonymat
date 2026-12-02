@@ -481,3 +481,6 @@ h1{font-size:clamp(23px,2.5vw,32px);letter-spacing:-1px;line-height:1.18;margin:
 .ai-copy-option input { flex-shrink:0; }
 
 .restore-review-mark { color:inherit; background:#ffdca5; border-bottom:2px dashed #a85b00; border-radius:2px; padding:0; }
+
+.remember-selection { display:flex; align-items:center; gap:0.5rem; padding:0.35rem 0; font-size:0.85rem; cursor:pointer; }
+.remember-selection input { flex-shrink:0; }
