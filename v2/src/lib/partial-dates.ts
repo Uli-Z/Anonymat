@@ -7,6 +7,7 @@ import type { RestorationObserver } from './restoration-spans';
  * and stay protected by tokens.
  */
 import { isClinicalMeasurement } from './clinical-context';
+import {resolveNumericDateOrder,usesLocalePolicy,type FixedDateOrder} from './date-locale';
 import {
   MONTHS, SHORT_MONTHS, scanDates, shiftIsoDay, calendarDayDifference,
   type DateLanguage, type NumericDateOrder
@@ -20,7 +21,7 @@ export interface PartialMatch{
   separator?:string;endDot?:boolean;dayDot?:boolean;padDay?:boolean;padMonth?:boolean;
   short?:boolean;monthDot?:boolean;reason?:string;
 }
-export interface PartialDateOptions{numericOrder?:NumericDateOrder;offsetDays?:number;shiftedFullDates?:readonly string[]}
+export interface PartialDateOptions{numericOrder?:NumericDateOrder;offsetDays?:number;shiftedFullDates?:readonly string[];shiftedPartialDates?:readonly string[]}
 export interface ShiftedPartial{
   original:string;shifted:string;originalIso:string;shiftedIso:string;
 }
@@ -77,7 +78,7 @@ function numericContext(source:string,index:number,body:string):boolean{
   return /(?:\bam|\bvom|\bzum|\bseit|\bbis|\bab|\bon|\ble|\bel|\bdu|\bau|\bdesde|\bhasta)\s*$/iu.test(source.slice(Math.max(0,index-15),index));
 }
 function getParsed(
-  source:string,kind:typeof scanners[number]['kind'],full:string,start:number,options:PartialDateOptions
+  source:string,kind:typeof scanners[number]['kind'],full:string,start:number,options:PartialDateOptions,resolvedOrder:FixedDateOrder,knownDayMonths:ReadonlySet<string>
 ):PartialMatch|null{
   const base={start,end:start+full.length,text:full,language:'de' as DateLanguage,
     style:'day-first' as PartialStyle,month:0};
@@ -92,7 +93,18 @@ function getParsed(
     const p=/^(\d{1,2})([./])(\d{1,2})(\.)?$/.exec(full);
     if(!p||!numericContext(source,start,full))return null;
     const [,a,sep,b,dot]=p;
-    let order:NumericDateOrder=sep==='.'?'DMY':options.numericOrder??'auto';
+    let order:FixedDateOrder=sep==='.'?'DMY':resolvedOrder;
+    if(sep!=='/' && sep!=='.')return null;
+    if(sep==='/' && usesLocalePolicy(options.numericOrder)){
+      const dmy=validMonthDay(+a,+b),mdy=validMonthDay(+b,+a);
+      const key=(m:number,d:number)=>String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+      const kd=dmy&&knownDayMonths.has(key(+b,+a)),km=mdy&&knownDayMonths.has(key(+a,+b));
+      if(kd&&km&&+a!==+b)order='auto';
+      else if(kd&&!km)order='DMY';
+      else if(km&&!kd)order='MDY';
+      else if(dmy&&!mdy)order='DMY';
+      else if(mdy&&!dmy)order='MDY';
+    }
     if(order==='auto'){
       if(+a>12 && +b<=12)order='DMY';
       else if(+b>12 && +a<=12)order='MDY';
@@ -168,7 +180,9 @@ function getParsed(
 }
 /** Positions refer to the exact identified sub-expression; context words stay outside. */
 export function scanPartialDates(source:string,options:PartialDateOptions={}):PartialMatch[]{
-  const full=scanDates(source,{numericOrder:options.numericOrder});
+  const full=scanDates(source,{numericOrder:options.numericOrder,shiftedIsos:options.shiftedFullDates});
+  const resolvedOrder=resolveNumericDateOrder(options.numericOrder,source);
+  const knownDayMonths=new Set((options.shiftedPartialDates??[]).map(iso=>iso.slice(5)));
   const protectedSpans=[...full.matches,...full.issues];
   const proposals:PartialMatch[]=[];
   for(const scanner of scanners)for(const hit of source.matchAll(scanner.re)){
@@ -186,7 +200,7 @@ export function scanPartialDates(source:string,options:PartialDateOptions={}):Pa
     const end=start+body.length;
     if(protectedSpans.some(span=>start<span.end&&span.start<end))continue;
     if(scanner.kind.startsWith('numeric-') && isClinicalMeasurement(source,start,end))continue;
-    const parsed=getParsed(source,scanner.kind,body,start,options);
+    const parsed=getParsed(source,scanner.kind,body,start,options,resolvedOrder,knownDayMonths);
     if(parsed)proposals.push(parsed);
   }
   proposals.sort((a,b)=>a.start-b.start||(b.end-b.start)-(a.end-a.start));
@@ -268,7 +282,7 @@ export function restoreShiftedPartialDates(
   const canDerive=Number.isSafeInteger(offset)&&offset!==0&&Math.abs(offset as number)<=3650;
   let text='',pos=0,changed=0;
   const warnings:string[]=[];
-  for(const match of scanPartialDates(source,options)){
+  for(const match of scanPartialDates(source,{...options,shiftedPartialDates:ledger.map(entry=>entry.shiftedIso)})){
     if(match.precision!=='day-month' && match.precision!=='ambiguous')continue;
     text+=source.slice(pos,match.start);
     const dayMonth=String(match.month).padStart(2,'0')+'-'+String(match.day).padStart(2,'0');
