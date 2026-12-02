@@ -20,19 +20,19 @@ export function makeRule(term:string,kind:Kind):LearnedRule|null {
 
 const DB_NAME='anonymat-learned-rules';
 const STORE='rules';
-const CONSENT_STORE='settings';
+// Keep schema v1 compatible with the stable release on the same origin.
+const CONSENT_KEY='\u0000anonymat-memory-consent';
 export type MemoryConsent='on'|'off';
 let connection:Promise<IDBDatabase>|null=null;
 function database():Promise<IDBDatabase>{
   if(!connection){
     connection=new Promise<IDBDatabase>((resolve,reject)=>{
       if(typeof indexedDB==='undefined'){reject(new Error('IndexedDB nicht verfügbar'));return;}
-      const request=indexedDB.open(DB_NAME,2);
+      const request=indexedDB.open(DB_NAME,1);
       request.onupgradeneeded=()=>{
         if(!request.result.objectStoreNames.contains(STORE)){
           request.result.createObjectStore(STORE,{keyPath:'key'});
         }
-        if(!request.result.objectStoreNames.contains(CONSENT_STORE))request.result.createObjectStore(CONSENT_STORE);
       };
       request.onsuccess=()=>{
         const db=request.result;
@@ -51,19 +51,18 @@ function database():Promise<IDBDatabase>{
 }
 async function transact<T>(
   mode:IDBTransactionMode,
-  execute:(store:IDBObjectStore,resolve:(value:T)=>void,reject:(reason?:unknown)=>void)=>void,
-  storeName=STORE
+  execute:(store:IDBObjectStore,resolve:(value:T)=>void,reject:(reason?:unknown)=>void)=>void
 ):Promise<T>{
   const db=await database();
   return new Promise<T>((resolve,reject)=>{
-    const tx=db.transaction(storeName,mode);
+    const tx=db.transaction(STORE,mode);
     let value:T;
     let received=false;
     tx.oncomplete=()=>received?resolve(value):reject(new Error('Unvollständige Speicheroperation'));
     tx.onerror=()=>reject(tx.error ?? new Error('Speicheroperation fehlgeschlagen'));
     tx.onabort=()=>reject(tx.error ?? new Error('Speicheroperation abgebrochen'));
     try{
-      execute(tx.objectStore(storeName),next=>{value=next;received=true;},reject);
+      execute(tx.objectStore(STORE),next=>{value=next;received=true;},reject);
     }catch(error){
       try{tx.abort();}catch{/* transaction already inactive */}
       reject(error);
@@ -96,7 +95,16 @@ export async function deleteLearnedRule(key:string):Promise<void>{
   await transact<void>('readwrite',(store,resolve)=>{store.delete(key);resolve();});
 }
 export async function clearLearnedRules():Promise<void>{
-  await transact<void>('readwrite',(store,resolve)=>{store.clear();resolve();});
+  await transact<void>('readwrite',(store,resolve,reject)=>{
+    const request=store.openCursor();
+    request.onsuccess=()=>{
+      const cursor=request.result;
+      if(!cursor){resolve();return;}
+      if(cursor.key!==CONSENT_KEY)cursor.delete();
+      cursor.continue();
+    };
+    request.onerror=()=>reject(request.error);
+  });
 }
 
 /** Authoritative consent is persisted in the same database as the rules.
@@ -105,11 +113,20 @@ export async function clearLearnedRules():Promise<void>{
  */
 export async function loadMemoryConsent():Promise<MemoryConsent|null>{
   return transact<MemoryConsent|null>('readonly',(store,resolve,reject)=>{
-    const request=store.get('consent');
-    request.onsuccess=()=>resolve(request.result==='on'||request.result==='off'?request.result:null);
+    const request=store.get(CONSENT_KEY);
+    request.onsuccess=()=>{
+      const value=request.result?.consent;
+      resolve(value==='on'||value==='off'?value:null);
+    };
     request.onerror=()=>reject(request.error);
-  },CONSENT_STORE);
+  });
 }
-export async function saveMemoryConsent(value:MemoryConsent):Promise<void>{
-  await transact<void>('readwrite',(store,resolve)=>{store.put(value,'consent');resolve();},CONSENT_STORE);
+export async function saveMemoryConsent(value:MemoryConsent,rules:readonly LearnedRule[]=[]):Promise<void>{
+  await transact<void>('readwrite',(store,resolve)=>{
+    // This reserved record intentionally has no term or kind: older releases
+    // ignore it, and it cannot be used as a learned replacement.
+    store.put({key:CONSENT_KEY,consent:value});
+    if(value==='on')for(const rule of rules)store.put({key:rule.key,term:rule.term,kind:rule.kind,updatedAt:rule.updatedAt});
+    resolve();
+  });
 }
