@@ -254,7 +254,18 @@ export function restoreShiftedDates(
   let text='',pos=0,changed=0;
   for(const match of scan.matches){
     text+=source.slice(pos,match.start);
-    const original=shiftIsoDay(match.iso,-offset);
+    // A shifted two-digit year can cross the parser's 1950/2050 pivot.
+    // Prefer a unique exact day/month/two-digit-year match from the ledger.
+    const shortMatches=match.yearDigits===2
+      ? [...new Set(shiftedIsos.filter(iso=>iso.slice(2)===match.iso.slice(2)))]
+      : [];
+    if(shortMatches.length>1){
+      text+=match.text;
+      warnings.push('Datum "'+match.text+'": Mehrdeutiges zweistelliges Jahr.');
+      pos=match.end;
+      continue;
+    }
+    const original=shiftIsoDay(shortMatches[0]??match.iso,-offset);
     if(original){text+=formatLike(original,match);changed++;}
     else{
       text+=match.text;
