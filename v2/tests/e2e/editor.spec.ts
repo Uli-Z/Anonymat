@@ -283,10 +283,10 @@ test('abbreviated interval has two separately editable date highlights and round
   await expect(page.locator('.cm-anonymat-active')).toHaveCount(2);
   await expect(page.locator('.cm-anonymat-active')).toHaveText(['06.01.','10.01.2025']);
   await reveal(page);
-  await expect(page.locator('.preview')).toContainText('05.02.-09.02.2025');
+  await expect(page.locator('.preview')).toContainText('[05.02.]-[09.02.2025]');
   await expect(page.locator('.preview .shifted-date-mark')).toHaveCount(2);
   await page.getByRole('button',{name:'KI-Antwort einfügen'}).click();
-  await page.getByRole('textbox',{name:'KI-Antwort mit Platzhaltern'}).fill('05.02.-09.02.2025');
+  await page.getByRole('textbox',{name:'KI-Antwort mit Platzhaltern'}).fill('[05.02.]-[09.02.2025]');
   await expect(page.locator('.restore-preview')).toContainText('06.01.-10.01.2025');
 
   await backToSource(page);
@@ -296,7 +296,7 @@ test('abbreviated interval has two separately editable date highlights and round
   await reveal(page);
   await expect(page.locator('.preview .shifted-date-mark')).toHaveCount(1);
   await expect(page.locator('.preview .placeholder-token')).toHaveCount(1);
-  await expect(page.locator('.preview')).toContainText('[DATE_001]-09.02.2025');
+  await expect(page.locator('.preview')).toContainText('[DATE_001]-[09.02.2025]');
 });
 
 test('shifted dates and generated names are both marked as replacements',async({page})=>{
