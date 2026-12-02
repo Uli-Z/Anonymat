@@ -67,6 +67,8 @@ const ENGLISH:Readonly<Record<string,string>>={
   "Ersetzungen anzeigen": "Show replacements",
   "Pseudonymisierter Text": "Pseudonymized text",
   "Text kopieren": "Copy text",
+  "Englische KI-Anweisung beim Kopieren voranstellen": "Include English AI instructions when copying",
+  "KI-Anweisung anzeigen": "Show AI instructions",
   "Kopiert!": "Copied!",
   "Pseudonymisierter Text in die Zwischenablage kopiert.": "Pseudonymized text copied to the clipboard.",
   "Pseudonymisierten Text anzeigen": "Show pseudonymized text",
