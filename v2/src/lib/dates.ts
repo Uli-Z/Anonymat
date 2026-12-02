@@ -1,3 +1,4 @@
+import type { RestorationObserver } from './restoration-spans';
 /** Locale-independent calendar-day shifting. Never use local timestamps or Date.parse. */
 export type DateLanguage='de'|'en'|'fr'|'es'|'ru';
 export type NumericDateOrder='auto'|'DMY'|'MDY';
@@ -244,7 +245,7 @@ export function randomDateOffset():number{
  * evidence that the input dates were shifted.
  */
 export function restoreShiftedDates(
-  source:string,shiftedIsos:readonly string[],offset:number,options:DateOptions={}
+  source:string,shiftedIsos:readonly string[],offset:number,options:DateOptions={},observe?:RestorationObserver
 ):DateRestoreResult{
   if((!shiftedIsos.length&&!options.restoreDerivedDates)||
     !Number.isSafeInteger(offset)||offset===0||Math.abs(offset)>3650)
@@ -260,14 +261,16 @@ export function restoreShiftedDates(
       ? [...new Set(shiftedIsos.filter(iso=>iso.slice(2)===match.iso.slice(2)))]
       : [];
     if(shortMatches.length>1){
+      observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+match.text.length,restored:false});
       text+=match.text;
       warnings.push('Datum "'+match.text+'": Mehrdeutiges zweistelliges Jahr.');
       pos=match.end;
       continue;
     }
     const original=shiftIsoDay(shortMatches[0]??match.iso,-offset);
-    if(original){text+=formatLike(original,match);changed++;}
+    if(original){const value=formatLike(original,match);observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+value.length,restored:true});text+=value;changed++;}
     else{
+      observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+match.text.length,restored:false});
       text+=match.text;
       warnings.push('Datum "'+match.text+'" kann nicht zurückverschoben werden.');
     }
