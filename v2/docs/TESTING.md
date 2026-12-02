@@ -23,3 +23,13 @@
 ## Sicherheit
 
 Nur synthetische Daten für Tests verwenden. Keine medizinischen Originaldaten in Repository, Logausgaben oder CI. Änderungen an Ersetzungslogik brauchen mindestens einen Rückübersetzungs- und einen Konflikttest. Auf Fehler *sichtbar hinweisen*, nicht raten. Tests von verschiedenen Sprachen sind Pflicht vor Einführung weiterer Formate.
+
+## Stabilitätsupdate: zusätzliche Regressionen
+
+- `clinical-stability.test.ts`: medizinische Kürzel, Messwerte, Anreden, Komposita und Ortsnamen im Klinikkontext.
+- `date-stability-next.test.ts`: russische Datumsangaben, ungenaue Monatsperioden, zweistellige Jahreszahlen, US-/DMY-Formate sowie klinische Dezimalwerte.
+- `restore-review.test.ts`: wiederhergestellte Werte werden anhand ihrer Ausgabe-Offsets ausgeschlossen; neue Angaben, ungeklärte Platzhalter und mehrdeutige Daten bleiben markiert und unverändert. Auslassungen sind keine Warnung.
+- `ai-instructions.test.ts`: optionaler englischer Clipboard-Präfix ohne Änderung des reinen Textes.
+- Browser: Prüfung der tatsächlichen portablen HTML-Datei inklusive Rückübersetzungsmarkierungen, erneuter Analyse bei Änderungen und selektiver Begriffs-Speicherung über Dokumentwechsel und Reload.
+
+Die Testkorpora sind ausschließlich synthetisch. Auch bestandene Tests garantieren keine vollständige Erkennung privater Informationen. Ein persistenter Speicherstatus ist vom jeweiligen Browser abhängig; die App zeigt nur an, was die Storage API tatsächlich bestätigt.
