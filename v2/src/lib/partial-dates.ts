@@ -1,3 +1,4 @@
+import type { RestorationObserver } from './restoration-spans';
 /**
  * Partial calendar expressions: dates containing a day and month can be
  * shifted against a fixed, internal leap year (2000). The original year is
@@ -253,7 +254,7 @@ export function formatPartialLike(iso:string,template:PartialMatch):string{
  * Omissions and repeated dates are normal, not data-integrity errors.
  */
 export function restoreShiftedPartialDates(
-  source:string,ledger:readonly ShiftedPartial[],options:PartialDateOptions={}
+  source:string,ledger:readonly ShiftedPartial[],options:PartialDateOptions={},observe?:RestorationObserver
 ):PartialRestoreResult{
   const anchors=[...ledger.map(entry=>entry.shiftedIso),...(options.shiftedFullDates??[])]
     .filter(iso=>shiftIsoDay(iso,0)!==null);
@@ -293,9 +294,12 @@ export function restoreShiftedPartialDates(
       originalIso=best?shiftIsoDay(best.iso,-(offset as number)):null;
     }
     if(originalIso){
-      text+=formatPartialLike(originalIso,match);
+      const value=formatPartialLike(originalIso,match);
+      observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+value.length,restored:true});
+      text+=value;
       changed++;
     }else{
+      observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+match.text.length,restored:false});
       text+=match.text;
       if(match.precision==='ambiguous')
         warnings.push('Uneindeutige unvollständige Datumsangabe "'+match.text+'" nicht zurückverschoben.');
