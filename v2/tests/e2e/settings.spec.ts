@@ -197,3 +197,25 @@ test('AI clipboard prefix contains examples only for actual shifted dates',async
   expect(copied).not.toContain('10.12.2024');
   expect(copied).toContain('[Mitte September]; [21.01.2025]');
 });
+
+
+test('number context controls change the integer limit and disable only automatic numbers',async({page})=>{
+  const settings=page.locator('dialog.settings-dialog');
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  await settings.getByRole('checkbox',{name:'Zahlen',exact:true}).check();
+  await settings.getByRole('button',{name:'Schließen',exact:true}).click();
+  await page.locator('.cm-content').fill('Betrag 25 Euro; 74 Euro; anna@example.org.');
+  await expect(page.locator('.cm-anonymat-active')).toHaveCount(3);
+  await page.locator('.cm-anonymat-active').filter({hasText:'25'}).click();
+  const menu=page.getByRole('dialog',{name:'Markierung bearbeiten'});
+  const limit=menu.getByRole('spinbutton',{name:'Ganze Zahlen bis einschließlich (Betrag) beibehalten'});
+  await limit.fill('25');
+  await limit.press('Tab');
+  await expect(page.locator('.cm-anonymat-active')).toHaveCount(2);
+  await page.locator('.cm-anonymat-active').filter({hasText:'74'}).click();
+  await menu.getByRole('button',{name:'Automatische Zahlenerkennung ausschalten'}).click();
+  await expect(page.locator('.cm-anonymat-active')).toHaveText('anna@example.org');
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  await expect(settings.getByRole('checkbox',{name:'Zahlen',exact:true})).not.toBeChecked();
+  await expect(settings.getByRole('spinbutton',{name:'Ganze Zahlen bis einschließlich (Betrag) beibehalten'})).toHaveValue('25');
+});

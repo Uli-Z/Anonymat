@@ -1,3 +1,4 @@
+import { validSmallIntegerLimit } from './detect-types';
 import { isClinicalMeasurement } from './clinical-context';
 
 /** General number recognition. The value is replaced, not the unit/currency. */
@@ -21,7 +22,8 @@ function isListNumber(source:string,start:number,end:number,value:string):boolea
     || /(?:^|;)\s*$/u.test(before);
 }
 
-export function scanNumbers(source:string):NumberHit[]{
+export function scanNumbers(source:string,smallIntegerLimit=9):NumberHit[]{
+  const limit=validSmallIntegerLimit(smallIntegerLimit);
   const result:NumberHit[]=[];
   for(const match of source.matchAll(NUMERIC)){
     const start=match.index,end=start+match[0].length;
@@ -31,8 +33,9 @@ export function scanNumbers(source:string):NumberHit[]{
     if(isClinicalMeasurement(source,start,end))continue;
     if(start>=2 && /\d[,.]$/u.test(source.slice(start-2,start)))continue;
     if(isListNumber(source,start,end,match[0]))continue;
-    // Isolated digits are normally structural or non-identifying.
-    if(/^[-+−]?[0-9]$/u.test(match[0]))continue;
+    // Protect signed plain integers by magnitude. Decimal and grouped forms
+    // are intentionally not interpreted using a guessed numeric locale.
+    if(/^[-+−]?\d+$/u.test(match[0]) && Math.abs(Number(match[0].replace('−','-')))<=limit)continue;
     // "AB-123" is a code, not an independent number.
     if(start>1 && source[start-1]==='-' && /[\p{L}_]/u.test(source[start-2]))continue;
     result.push({start,end,text:match[0]});

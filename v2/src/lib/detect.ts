@@ -54,7 +54,7 @@ export function removeOverlaps(findings:Finding[]):Finding[] {
 export function mergeManual(auto:Finding[],manual:Finding[]):Finding[]{
   return removeOverlaps([...manual,...auto]);
 }
-export function detectPII(text:string,numericOrder:NumericDateOrder='auto',enableCities=true,enableNumbers=false):Finding[]{
+export function detectPII(text:string,numericOrder:NumericDateOrder='auto',enableCities=true,enableNumbers=false,smallIntegerLimit=9):Finding[]{
   const candidates:Finding[]=[];
   const add=(kind:Kind,start:number,value:string,confidence?:Finding['confidence']):void=>{
     if(value.trim())candidates.push(candidate(kind,start,value,'automatic','auto',confidence));
@@ -85,7 +85,7 @@ export function detectPII(text:string,numericOrder:NumericDateOrder='auto',enabl
   // Numbers are the last-resort fallback. A longer "number" such as
   // "-10.01.2025" must never outrank a valid DATE, ID, address or other
   // recognized entity just because it includes a leading dash.
-  if(enableNumbers)for(const hit of scanNumbers(text)){
+  if(enableNumbers)for(const hit of scanNumbers(text,smallIntegerLimit)){
     if(candidates.some(item=>item.kind!=='NUMBER'
       && hit.start<item.end && item.start<hit.end))continue;
     add('NUMBER',hit.start,hit.text);
@@ -97,8 +97,8 @@ export function detectPII(text:string,numericOrder:NumericDateOrder='auto',enabl
  * Automatic detection -> learned terms -> explicit source-anchored overrides.
  * Manual classifications outrank automatic, even when they split a larger hit.
  */
-export function scanDocument(text:string,anchors:readonly Finding[],numericOrder:NumericDateOrder='auto',enableCities=true,remembered:readonly LearnedRule[]=[],enableNumbers=false):Finding[]{
-  const inferred=detectPII(text,numericOrder,enableCities,enableNumbers);
+export function scanDocument(text:string,anchors:readonly Finding[],numericOrder:NumericDateOrder='auto',enableCities=true,remembered:readonly LearnedRule[]=[],enableNumbers=false,smallIntegerLimit=9):Finding[]{
+  const inferred=detectPII(text,numericOrder,enableCities,enableNumbers,smallIntegerLimit);
   const manual:Finding[]=[];
   const learned=new Map<string,{term:string;kind:Kind;anchorId:string;stored:boolean}>();
   for(const rule of remembered){

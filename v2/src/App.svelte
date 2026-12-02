@@ -6,7 +6,7 @@
   import { buildAIInstructions, instructionModes, clipboardText } from './lib/ai-instructions';
   import { browserLanguages, loadLanguagePreference, resolveLanguage, saveLanguagePreference, translate, translateDiagnostic, type LanguagePreference } from './lib/ui-i18n';
   import MarkedEditor from './components/MarkedEditor.svelte';
-  import { KIND_LABELS, sameTerm, overlaps as spansOverlap, type Finding, type Kind, type DetectionSettings } from './lib/detect-types';
+  import { KIND_LABELS, sameTerm, overlaps as spansOverlap, type Finding, type Kind, type DetectionSettings, validSmallIntegerLimit } from './lib/detect-types';
   import type { ReviewedDocument, TermGroup } from './lib/session';
   import type { AnalysisMessage, AnalysisRequest, RestoreScreenRequest } from './lib/analysis-protocol';
   import ScanWorker from './workers/analysis.worker?worker&inline';
@@ -291,7 +291,7 @@
       if(detectionPreference){
         const saved:unknown=JSON.parse(detectionPreference);
         if(saved && typeof saved==='object' && !Array.isArray(saved)){
-          const next:DetectionSettings={NUMBER:false};
+          const next:DetectionSettings={NUMBER:false,smallIntegerLimit:validSmallIntegerLimit((saved as Record<string,unknown>).smallIntegerLimit)};
           for(const kind of kinds){
             const value=(saved as Record<string,unknown>)[kind];
             if(typeof value==='boolean')next[kind]=value;
@@ -333,6 +333,11 @@
     try{localStorage.setItem('anonymat-detection-v1',JSON.stringify(enabledKinds));}catch{
       // The current tab still works when browser storage is unavailable.
     }
+  }
+  function changeSmallIntegerLimit(value:number):void{
+    enabledKinds={...enabledKinds,smallIntegerLimit:validSmallIntegerLimit(value)};
+    try{localStorage.setItem('anonymat-detection-v1',JSON.stringify(enabledKinds));}catch{/* Session only */}
+    menu=null;
   }
   function recordLearning(term:string,kind:Kind):void{
     if(!rememberSelection)return;
@@ -1565,6 +1570,12 @@
           {/each}
         </div>
         <p class="settings-note">{t("Das Ausschalten verhindert die automatische Erkennung in dieser Kategorie. Manuelle Markierungen bleiben möglich.")}</p>
+        <label class="selection-mode-control">
+          {t("Ganze Zahlen bis einschließlich (Betrag) beibehalten")}
+          <input type="number" min="9" max="999999" step="1" value={enabledKinds.smallIntegerLimit??9}
+            onchange={event=>{const value=validSmallIntegerLimit(event.currentTarget.valueAsNumber);event.currentTarget.value=String(value);changeSmallIntegerLimit(value);}}/>
+        </label>
+        <p class="settings-note">{t("Gilt für automatisch erkannte ganze Zahlen ohne Trennzeichen. Dezimalzahlen, gruppierte Zahlen und andere Kategorien bleiben unverändert.")}</p>
         <details class="settings-details">
           <summary>{t("Lexika und Quellen")}</summary>
           <p>{#if lexiconCounts}
@@ -1734,6 +1745,14 @@
             {#if ruleMode(selectedHit.kind,selectedHit.text)==='custom-token'}<option value="custom-token">{t("Eigener Platzhalter")}</option>{/if}
           </select>
           <button type="button" onclick={() => suppressOne(selectedHit!)}>{t("Nur diese Stelle nicht ersetzen")}</button>
+          {#if selectedHit.kind==='NUMBER'}
+            <label class="selection-mode-control">
+              {t("Ganze Zahlen bis einschließlich (Betrag) beibehalten")}
+              <input type="number" min="9" max="999999" step="1" value={enabledKinds.smallIntegerLimit??9}
+                onchange={event=>changeSmallIntegerLimit(event.currentTarget.valueAsNumber)}/>
+            </label>
+            <button type="button" onclick={()=>{changeDetectionKind('NUMBER',false);menu=null;}}>{t("Automatische Zahlenerkennung ausschalten")}</button>
+          {/if}
           <button type="button" onclick={() => ignoreEverywhere(selectedHit!)}>{t("Begriff im ganzen Text nicht ersetzen")}</button>
         {/if}
         {#if splitFullName(selectedHit)}

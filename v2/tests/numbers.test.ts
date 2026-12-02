@@ -49,6 +49,16 @@ describe('optional automatic numbers',()=>{
     expect(scan(source).filter(hit=>hit.kind==='NUMBER').map(hit=>hit.text))
       .toEqual(['10','1,5','0,5']);
   });
+  it('allows protecting plain integers up to a configurable absolute value',()=>{
+    const source='10 Euro; −25 Euro; 26 Euro; 1,5 Euro; 1.234 Euro; 74 kg.';
+    expect(scanNumbers(source,25).map(hit=>hit.text)).toEqual(['26','1,5','1.234','74']);
+    expect(scanNumbers(source,-1).map(hit=>hit.text)).toEqual(scanNumbers(source).map(hit=>hit.text));
+    const text='10 Euro; 25 Euro; 26 Euro; 1,5 Euro; anna@example.org.';
+    const manual:Finding={id:'explicit',origin:'manual',kind:'NUMBER',text:'10',start:0,end:2};
+    const result=reviewDocument(text,[manual],[],[],'auto',true,[],{NUMBER:true,smallIntegerLimit:25});
+    expect(result.active.filter(hit=>hit.kind==='NUMBER').map(hit=>hit.text)).toEqual(['10','26','1,5']);
+    expect(result.active.some(hit=>hit.kind==='EMAIL')).toBe(true);
+  });
   it('leaves numbered and indented enumerations alone',()=>{
     const source='1. Erstens\n  2) Zweitens\n- 3. Drittens\n4.) Viertens\nDie Länge beträgt 128 cm.';
     expect(scanNumbers(source).map(hit=>hit.text)).toEqual(['128']);

@@ -28,7 +28,7 @@ export function screenRestoration(text:string,restored:readonly RestorationSpan[
   }
   const candidates:RestorationSpan[]=[
     ...issues,
-    ...scanDocument(text,[],numericOrder,enabled.CITY!==false,learned,enabled.NUMBER===true).filter(hit=>enabled[hit.kind]!==false),
+    ...scanDocument(text,[],numericOrder,enabled.CITY!==false,learned,enabled.NUMBER===true,enabled.smallIntegerLimit).filter(hit=>enabled[hit.kind]!==false),
     ...scanDates(text,{numericOrder}).issues,
     ...scanPartialDates(text,{numericOrder}).filter(hit=>hit.precision==='ambiguous'),
   ];
