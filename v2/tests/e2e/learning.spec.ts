@@ -250,12 +250,14 @@ test('session-only marks stay local even after permanent memory is enabled',asyn
   const consent=page.getByRole('dialog',{name:'Ersetzungen dauerhaft merken?'});
   await consent.getByRole('button',{name:'Lokales Gedächtnis aktivieren'}).click();
   await expect(consent).not.toBeVisible();
-  await page.getByRole('button',{name:/Neuer Text/}).click();
+  await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
+  await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await editor.fill('Bitte Bexima');
   await markLastWord(page,'Bexima',false);
   await expect(consent).not.toBeVisible();
   await expect(page.locator('.cm-anonymat-active')).toHaveText('Bexima');
-  await page.getByRole('button',{name:/Neuer Text/}).click();
+  await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
+  await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await editor.fill('Zorbel und Bexima.');
   await expect(page.locator('.cm-anonymat-active')).toHaveText('Zorbel');
   await page.reload();
