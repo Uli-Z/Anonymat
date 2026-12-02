@@ -13,6 +13,8 @@ export interface MappingEntry {
   token: string;
   original: string;
   kind: Kind;
+  /** Surrogate may legitimately appear adjacent to a hyphen in a compound. */
+  hyphenComponent?:boolean;
 }
 export interface MaskedResult {
   text: string;
@@ -177,10 +179,13 @@ export function maskText(
       }
     }
     const key=match.kind+':'+match.text; // exact spelling for a lossless restore
+    const adjacent=source.slice(Math.max(0,match.start-1),match.start)+source.slice(match.end,match.end+1);
+    const hyphenComponent=adjacent.includes('-');
+    const embedded=/[\p{L}\p{M}\p{N}]/u.test(adjacent);
     let token=existing.get(key);
     if(!token){
       const wantsSynthetic=spec?.mode==='synthetic' || (!spec && dateOptions.defaultReplacementMode==='synthetic');
-      if(wantsSynthetic && supportsSynthetic(match.kind)){
+      if(wantsSynthetic && supportsSynthetic(match.kind) && !embedded){
         const proposed=syntheticReplacement(match.kind,match.text,dateOptions.syntheticSeed??0,source,syntheticAssignments);
         // A single source word may be classified as PERSON at one place and
         // LAST_NAME at another. Sharing its pseudonym is intentional.
@@ -206,7 +211,11 @@ export function maskText(
       }
       existing.set(key,token);
       used.set(token,key);
-      mapping.push({token,original:match.text,kind:match.kind});
+      mapping.push({token,original:match.text,kind:match.kind,...(hyphenComponent&&!token.startsWith('[')?{hyphenComponent:true}:{})});
+    }
+    if(hyphenComponent&&!token.startsWith('[')){
+      const entry=mapping.find(item=>item.token===token);
+      if(entry)entry.hyphenComponent=true;
     }
     appendReplacement(match.start,match.end,token,token.startsWith('[')?'token':'synthetic');
   }
@@ -223,9 +232,11 @@ export function restoreText(input:string,mapping:readonly MappingEntry[],observe
   const unknown:string[]=[];
   // Match all surrogates in one pass, longest first. Never rewrite text that
   // has already been restored, and avoid matching a name inside a longer word.
+  const hyphenSurrogates=new Set(mapping.filter(entry=>entry.hyphenComponent).map(entry=>entry.token));
   const alternatives=[...lookup.keys()].sort((a,b)=>b.length-a.length).map(value=>
     value.startsWith('[')?escapeRegex(value):
-      '(?<![\\p{L}\\p{N}\\p{M}-])'+escapeRegex(value)+'(?![\\p{L}\\p{N}\\p{M}-])'
+      (hyphenSurrogates.has(value)?'(?<![\\p{L}\\p{N}\\p{M}])':'(?<![\\p{L}\\p{N}\\p{M}-])')+escapeRegex(value)+
+      (hyphenSurrogates.has(value)?'(?![\\p{L}\\p{N}\\p{M}])':'(?![\\p{L}\\p{N}\\p{M}-])')
   );
   const pattern=new RegExp([...alternatives,'\\[[A-Z][A-Z0-9_]{2,63}\\]'].join('|'),'gu');
   let delta=0;
