@@ -9,7 +9,14 @@ export function screenRestoration(text:string,restored:readonly RestorationSpan[
   const sorted=[...restored].sort((a,b)=>a.start-b.start);
   function covered(span:RestorationSpan):boolean{
     let pos=span.start,matched=false;
-    for(const entry of sorted){
+    // Successful output spans are disjoint; skip preceding entries in O(log n).
+    let low=0,high=sorted.length;
+    while(low<high){
+      const mid=(low+high)>>>1;
+      if(sorted[mid].end<=span.start)low=mid+1;else high=mid;
+    }
+    for(let i=low;i<sorted.length;i++){
+      const entry=sorted[i];
       if(entry.end<=pos)continue;
       if(entry.start>=span.end)break;
       if(entry.start>pos && (!matched||!/^[\s'’.-]*$/u.test(text.slice(pos,entry.start))))return false;
