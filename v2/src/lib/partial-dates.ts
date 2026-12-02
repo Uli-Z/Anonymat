@@ -26,7 +26,7 @@ export interface PartialRestoreResult{text:string;warnings:string[];changed:numb
 type MonthInfo={language:DateLanguage;month:number;short:boolean};
 const aliases=new Map<string,MonthInfo[]>();
 function clean(s:string):string{return s.replace(/\.$/,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
-for(const lang of ['de','en','fr','es'] as const){
+for(const lang of ['de','en','fr','es','ru'] as const){
   MONTHS[lang].forEach((full,i)=>{
     for(const [value,short] of [[full,false],[SHORT_MONTHS[lang][i],true]] as const){
       const key=clean(value),items=aliases.get(key)??[];
@@ -38,15 +38,21 @@ for(const lang of ['de','en','fr','es'] as const){
 }
 aliases.set('maerz',[{language:'de',month:3,short:false}]);
 aliases.set('mrz',[{language:'de',month:3,short:true}]);
+for(const [i,word] of ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'].entries())
+  aliases.set(clean(word),[{language:'ru',month:i+1,short:false}]);
+for(const [word,month] of [['фев',2],['сен',9],['ноя',11]] as const)
+  aliases.set(clean(word),[{language:'ru',month,short:true}]);
 const left='(?<![\\p{L}\\p{N}])',right='(?![\\p{L}\\p{N}])';
 const scanners=[
+  // Approximate dates do not imply a particular calendar day. Mask the complete phrase.
+  {kind:'approx-month',re:new RegExp(left+'(?<body>(?:Anfang|Mitte|Ende|early|mid[- ]?|late|début|milieu|fin|principios de|mediados de|finales de|начало|середина|конец|в начале|в середине|в конце)(?:\\s+(?:de|du|of))?[-\\s]*[\\p{L}]{3,}(?:\\s+\\d{4})?)'+right,'giu')},
   // All patterns require month or day and are excluded if part of a full date.
   {kind:'numeric-day',re:new RegExp(left+'(?<body>\\d{1,2}[./]\\d{1,2}\\.?)'+right,'gu')},
   {kind:'day-text',re:new RegExp(left+'(?<body>\\d{1,2}\\.?\\s+(?:de\\s+)?[\\p{L}]{3,}\\.?)'+right,'giu')},
   {kind:'month-day',re:new RegExp(left+'(?<body>[\\p{L}]{3,}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?)'+right,'giu')},
   {kind:'month-year',re:new RegExp(left+'(?<body>[\\p{L}]{3,}\\.?\\s+(?:de\\s+)?\\d{4})'+right,'giu')},
   {kind:'numeric-month-year',re:new RegExp(left+'(?<body>\\d{1,2}[./]\\d{4}|\\d{4}[-/]\\d{1,2})'+right,'gu')},
-  {kind:'context-month',re:new RegExp(left+'(?:im|in|en|durante)\\s+(?<body>[\\p{L}]{3,}\\.?)'+right,'giu')},
+  {kind:'context-month',re:new RegExp(left+'(?:im|in|en|durante|в)\\s+(?<body>[\\p{L}]{3,}\\.?)'+right,'giu')},
   {kind:'context-day',re:new RegExp(left+'(?:am|on\\s+the|le|el)\\s+(?<body>\\d{1,2}(?:st|nd|rd|th)?\\.?)'+right,'giu')},
   {kind:'context-year',re:new RegExp(left+'(?:im\\s+Jahr|in|en|durante\\s+el\\s+año)\\s+(?<body>\\d{4})'+right,'giu')}
 ] as const;
@@ -71,6 +77,13 @@ function getParsed(
 ):PartialMatch|null{
   const base={start,end:start+full.length,text:full,language:'de' as DateLanguage,
     style:'day-first' as PartialStyle,month:0};
+  if(kind==='approx-month'){
+    const p=/([\p{L}]{3,})(?:\s+(\d{4}))?$/u.exec(full);
+    const month=p?monthInfo(p[1]):null;
+    if(!month)return null;
+    return {...base,precision:p?.[2]?'month-year':'month-only',style:p?.[2]?'month-year':'month-only',
+      month:month.month,year:p?.[2]?+p[2]:undefined,language:month.language};
+  }
   if(kind==='numeric-day'){
     const p=/^(\d{1,2})([./])(\d{1,2})(\.)?$/.exec(full);
     if(!p||!numericContext(source,start,full))return null;
@@ -141,7 +154,7 @@ function getParsed(
   }
   const p=/^([\p{L}]{3,}\.?)\s+(\d{1,2})(?:st|nd|rd|th)?$/iu.exec(full);
   if(!p)return null;
-  const month=monthInfo(p[1],'en');if(!month)return null;
+  const month=monthInfo(p[1],'en');if(!month || month.language!=='en')return null;
   const day=+p[2];
   const result:PartialMatch={...base,precision:'day-month',style:'month-first',
     month:month.month,day,language:'en',short:month.short,monthDot:p[1].endsWith('.'),
