@@ -1,3 +1,4 @@
+import type { RestorationObserver } from './restoration-spans';
 import { parseDate, scanDates, shiftIsoDay, calendarDayDifference, formatLike, WEEKDAYS, SHORT_WEEKDAYS, type NumericDateOrder, type DateReplacement } from './dates';
 import type { Finding, Kind } from './detect';
 import { syntheticReplacement, supportsSynthetic } from './synthetic';
@@ -212,7 +213,7 @@ export function maskText(
 function escapeRegex(value:string):string{
   return value.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g,'\\$&');
 }
-export function restoreText(input:string,mapping:readonly MappingEntry[]):RestoredResult{
+export function restoreText(input:string,mapping:readonly MappingEntry[],observe?:RestorationObserver):RestoredResult{
   const lookup=new Map(mapping.map(entry=>[entry.token,entry.original]));
   const seen=new Set<string>();
   const unknown:string[]=[];
@@ -223,12 +224,18 @@ export function restoreText(input:string,mapping:readonly MappingEntry[]):Restor
       '(?<![\\p{L}\\p{N}\\p{M}-])'+escapeRegex(value)+'(?![\\p{L}\\p{N}\\p{M}-])'
   );
   const pattern=new RegExp([...alternatives,'\\[[A-Z][A-Z0-9_]{2,63}\\]'].join('|'),'gu');
-  const text=input.replace(pattern,value=>{
+  let delta=0;
+  const text=input.replace(pattern,(value:string,start:number)=>{
+    const outputStart=start+delta;
     if(lookup.has(value)){
       seen.add(value);
-      return lookup.get(value)!;
+      const original=lookup.get(value)!;
+      observe?.({start,end:start+value.length,outputStart,outputEnd:outputStart+original.length,restored:true});
+      delta+=original.length-value.length;
+      return original;
     }
     if(!unknown.includes(value))unknown.push(value);
+    observe?.({start,end:start+value.length,outputStart,outputEnd:outputStart+value.length,restored:false});
     return value;
   });
   return {
