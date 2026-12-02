@@ -3,7 +3,7 @@ import {restoreShiftedPartialDates,type ShiftedPartial} from './partial-dates';
 import {restoreText,type MappingEntry} from './replace';
 import {collectStage,type RestorationSpan,type RestorationEdit} from './restoration-spans';
 
-export function restoreForReview(reply:string,mapping:readonly MappingEntry[],shiftedDates:readonly string[],partialDates:readonly ShiftedPartial[],offset:number,numericOrder:NumericDateOrder){
+export function restoreForReview(reply:string,mapping:readonly MappingEntry[],shiftedDates:readonly string[],partialDates:readonly ShiftedPartial[],offset:number,numericOrder:NumericDateOrder,requireDerivedMarkers=false){
   let restoredSpans:RestorationSpan[]=[],issueSpans:RestorationSpan[]=[];
   let edits:RestorationEdit[]=[];
   const collect=(text:string)=>{
@@ -11,11 +11,26 @@ export function restoreForReview(reply:string,mapping:readonly MappingEntry[],sh
     issueSpans=collectStage(issueSpans,edits,text,false);
     edits=[];
   };
-  const partial=restoreShiftedPartialDates(reply,partialDates,{numericOrder,offsetDays:offset,shiftedFullDates:shiftedDates},edit=>edits.push(edit));
-  collect(partial.text);
-  const full=restoreShiftedDates(partial.text,shiftedDates,offset,{numericOrder,restoreDerivedDates:partialDates.length>0},edit=>edits.push(edit));
-  collect(full.text);
-  const result=restoreText(full.text,mapping,edit=>edits.push(edit));
+  // Both scanners read the original reply. A restored partial date adjacent to
+  // a year must not become a fresh full-date candidate and shift twice.
+  const partialEdits:RestorationEdit[]=[],fullEdits:RestorationEdit[]=[];
+  const partial=restoreShiftedPartialDates(reply,partialDates,{numericOrder,offsetDays:offset,shiftedFullDates:shiftedDates,requireDerivedMarkers},edit=>partialEdits.push(edit));
+  const full=restoreShiftedDates(reply,shiftedDates,offset,{numericOrder,requireDerivedMarkers,
+    restoreDerivedDates:requireDerivedMarkers?partialDates.some(entry=>!entry.period):partialDates.length>0},edit=>fullEdits.push(edit));
+  const replacements=[
+    ...fullEdits.map(edit=>({edit,value:full.text.slice(edit.outputStart,edit.outputEnd),priority:0})),
+    ...partialEdits.map(edit=>({edit,value:partial.text.slice(edit.outputStart,edit.outputEnd),priority:1}))
+  ].sort((a,b)=>a.edit.start-b.edit.start||a.priority-b.priority||b.edit.end-a.edit.end);
+  let dateText='',pos=0;
+  for(const {edit,value} of replacements){
+    if(edit.start<pos)continue;
+    dateText+=reply.slice(pos,edit.start);
+    const outputStart=dateText.length;
+    dateText+=value;pos=edit.end;
+    edits.push({...edit,outputStart,outputEnd:dateText.length});
+  }
+  dateText+=reply.slice(pos);collect(dateText);
+  const result=restoreText(dateText,mapping,edit=>edits.push(edit));
   collect(result.text);
   return {...result,restoredSpans,issueSpans,warnings:[...partial.warnings,...full.warnings]};
 }
