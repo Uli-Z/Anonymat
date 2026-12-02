@@ -31,7 +31,15 @@ function database():Promise<IDBDatabase>{
           request.result.createObjectStore(STORE,{keyPath:'key'});
         }
       };
-      request.onsuccess=()=>resolve(request.result);
+      request.onsuccess=()=>{
+        const db=request.result;
+        // A tab or browser may close the database unexpectedly. Reopen on
+        // subsequent operations rather than keeping a stale connection.
+        const invalidate=()=>{connection=null;};
+        db.onversionchange=()=>{db.close();invalidate();};
+        db.onclose=invalidate;
+        resolve(db);
+      };
       request.onerror=()=>reject(request.error ?? new Error('Speicher kann nicht geöffnet werden'));
       request.onblocked=()=>reject(new Error('Speicherzugriff blockiert'));
     }).catch(error=>{connection=null;throw error;});
@@ -50,7 +58,12 @@ async function transact<T>(
     tx.oncomplete=()=>received?resolve(value):reject(new Error('Unvollständige Speicheroperation'));
     tx.onerror=()=>reject(tx.error ?? new Error('Speicheroperation fehlgeschlagen'));
     tx.onabort=()=>reject(tx.error ?? new Error('Speicheroperation abgebrochen'));
-    execute(tx.objectStore(STORE),next=>{value=next;received=true;},reject);
+    try{
+      execute(tx.objectStore(STORE),next=>{value=next;received=true;},reject);
+    }catch(error){
+      try{tx.abort();}catch{/* transaction already inactive */}
+      reject(error);
+    }
   });
 }
 export async function loadLearnedRules():Promise<LearnedRule[]>{
