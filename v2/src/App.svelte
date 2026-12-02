@@ -2,6 +2,7 @@
   import type { ChangeDesc } from '@codemirror/state';
   import { onMount, tick } from 'svelte';
   import { version as appVersion } from '../package.json';
+  import {resolveNumericDateOrder} from './lib/date-locale';
   import { AI_INSTRUCTIONS, clipboardText } from './lib/ai-instructions';
   import { browserLanguages, loadLanguagePreference, resolveLanguage, saveLanguagePreference, translate, translateDiagnostic, type LanguagePreference } from './lib/ui-i18n';
   import MarkedEditor from './components/MarkedEditor.svelte';
@@ -152,8 +153,12 @@
   }
   let latestJob = 0;
   let dateOffset = $state(randomDateOffset());
-  let numericOrder = $state<NumericDateOrder>('auto');
-  let replyNumericOrder = $state<NumericDateOrder>('auto');
+  let numericOrder = $state<NumericDateOrder>('locale');
+  // One persistent preference, applied independently to each text's language.
+  function changeNumericOrder(value:string):void{
+    numericOrder=value==='locale-us'?'locale-us':'locale';
+    try{localStorage.setItem('anonymat-english-date-order-v1',numericOrder);}catch{/* Session preference remains usable. */}
+  }
   // Keep the inverse data from the last export even if the draft or offset changes.
   let exportSnapshot = $state<{mapping:MappingEntry[]; shiftedDates:string[]; partialDates:ShiftedPartial[]; offset:number}|null>(null);
   let editingReplacement = $state<string | null>(null);
@@ -278,6 +283,7 @@
       const replacementPreference=localStorage.getItem('anonymat-replacement-default-v1');
       if(replacementPreference==='token'||replacementPreference==='synthetic')
         replacementDefault=replacementPreference;
+      numericOrder=localStorage.getItem('anonymat-english-date-order-v1')==='locale-us'?'locale-us':'locale';
       const detectionPreference=localStorage.getItem('anonymat-detection-v1');
       if(detectionPreference){
         const saved:unknown=JSON.parse(detectionPreference);
@@ -528,7 +534,7 @@
     reply,exportSnapshot?.mapping ?? prepared.mapping,
     exportSnapshot?.shiftedDates ?? prepared.dates.map(date=>date.shiftedIso),
     exportSnapshot?.partialDates ?? prepared.partialDates,
-    exportSnapshot?.offset ?? dateOffset,replyNumericOrder
+    exportSnapshot?.offset ?? dateOffset,numericOrder
   ));
   let restoreReviewSpans=$state<RestorationSpan[]>([]);
   let restoreReviewStatus=$state<'idle'|'checking'|'done'|'error'>('idle');
@@ -540,7 +546,7 @@
     const request:RestoreScreenRequest={
       type:'screen-restoration',id:++restoreReviewJob,text:restored.text,
       restored:$state.snapshot(restored.restoredSpans),issues:$state.snapshot(restored.issueSpans),
-      numericOrder:replyNumericOrder,enabledKinds:$state.snapshot(enabledKinds),
+      numericOrder:numericOrder,enabledKinds:$state.snapshot(enabledKinds),
       learned:consentState==='on'?$state.snapshot(learnedRules):[]
     };
     restoreReviewSpans=request.issues;
@@ -813,10 +819,11 @@
     // an inconsistent per-occurrence replacement that breaks chronology.
     if(group.kind==='DATE' && (prepared.dates.some(item=>sameTerm(item.original,group.text)) ||
        prepared.partialDates.some(item=>sameTerm(item.original,group.text)))){
-      const fullOriginal=parseDate(group.text,{numericOrder});
-      const fullTarget=parseDate(token,{numericOrder});
-      const partialOriginal=parsePartialDate(group.text,{numericOrder});
-      const partialTarget=parsePartialDate(token,{numericOrder});
+      const order=resolveNumericDateOrder(numericOrder,source);
+      const fullOriginal=parseDate(group.text,{numericOrder:order});
+      const fullTarget=parseDate(token,{numericOrder:order});
+      const partialOriginal=parsePartialDate(group.text,{numericOrder:order});
+      const partialTarget=parsePartialDate(token,{numericOrder:order});
       const origIso=fullOriginal?.iso ?? (partialOriginal && partialOriginalIso(partialOriginal));
       const targetIso=fullTarget?.iso ?? (partialTarget && partialOriginalIso(partialTarget));
       const offset=partialOriginal && partialTarget
@@ -891,8 +898,6 @@
     dateOffsetMode = 'random';
     analysisError = '';
     dateOffset = randomDateOffset();
-    numericOrder = 'auto';
-    replyNumericOrder = 'auto';
     exportSnapshot = null;
     resultVisible = false;
     void goToStep(1);
@@ -1553,12 +1558,12 @@
           </div>
         {/if}
         <div class="settings-field">
-          <label for="source-date-order">{t("Mehrdeutige Zahlenformate im Original")}</label>
-          <select id="source-date-order" bind:value={numericOrder}>
-            <option value="auto">{t("Nicht verändern und warnen")}</option>
-            <option value="DMY">{t("Tag/Monat/Jahr")}</option>
-            <option value="MDY">{t("Monat/Tag/Jahr (US)")}</option>
+          <label for="source-date-order">{t("Datumsformat für englischsprachige Texte")}</label>
+          <select id="source-date-order" value={numericOrder} onchange={event=>changeNumericOrder(event.currentTarget.value)}>
+            <option value="locale">{t("Europäisch / britisch (TT/MM/JJJJ)")}</option>
+            <option value="locale-us">{t("Amerikanisch (MM/TT/JJJJ)")}</option>
           </select>
+          <p>{t("Andere und nicht eindeutig englische Texte verwenden Tag/Monat/Jahr. Bekannte verschobene Daten und eindeutige Kalendertage haben Vorrang. Die Einstellung gilt für Original und KI-Antwort.")}</p>
         </div>
         <p class="settings-note">{t("Verschobene Daten sind pseudonymisiert, nicht vollständig anonymisiert. Bitte auf indirekte Identifizierbarkeit prüfen.")}</p>
       </section>
@@ -1626,18 +1631,7 @@
         {/if}
       </section>
 
-      <section class="settings-section" aria-labelledby="settings-reply">
-        <h3 id="settings-reply">{t("Rückübersetzung")}</h3>
-        <div class="settings-field">
-          <label for="reply-date-order">{t("Mehrdeutige Zahlenformate in KI-Antworten")}</label>
-          <select id="reply-date-order" bind:value={replyNumericOrder}>
-            <option value="auto">{t("Nicht verändern und warnen")}</option>
-            <option value="DMY">{t("Tag/Monat/Jahr")}</option>
-            <option value="MDY">{t("Monat/Tag/Jahr (US)")}</option>
-          </select>
-          <p>{t("Bei übersetzten Datumsangaben kann eine andere Tag-Monat-Reihenfolge nötig sein.")}</p>
-        </div>
-      </section>
+
     </div>
     <div class="settings-footer">
       <span>{t("Änderungen werden direkt lokal übernommen.")}</span>
