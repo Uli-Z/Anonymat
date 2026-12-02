@@ -14,7 +14,7 @@
   import { restoreForReview } from './lib/restore-for-review';
   import type { RestorationSpan } from './lib/restoration-spans';
   import { splitFullName } from './lib/overrides';
-  import { normalizedKey, makeRule, loadLearnedRules, saveLearnedRules, deleteLearnedRule, clearLearnedRules, type LearnedRule } from './lib/learned-rules';
+  import { normalizedKey, makeRule, loadLearnedRules, saveLearnedRules, deleteLearnedRule, clearLearnedRules, loadMemoryConsent, saveMemoryConsent, type LearnedRule } from './lib/learned-rules';
   import { replacementKey, validateCustomToken, type ReplacementRule } from './lib/replacement-strategies';
   import { supportsSynthetic } from './lib/synthetic';
   import { findingsWithinSelection, applyFindingsBatch } from './lib/selection-batch';
@@ -98,7 +98,8 @@
   let learningBusy = $state(false);
   let memoryLoadState=$state<'idle'|'loading'|'ready'|'error'>('idle');
   let memoryLoadGeneration=0;
-  let memoryReady = $derived(consentState!=='on' || memoryLoadState!=='loading');
+  let memoryStartupReady=$state(false);
+  let memoryReady = $derived(memoryStartupReady && (consentState!=='on' || memoryLoadState!=='loading'));
   let rememberSelection=$state(false);
   let persistenceStatus=$state<'unknown'|'granted'|'not-granted'|'unavailable'>('unknown');
   function chooseRememberSelection(value:boolean):void{
@@ -237,8 +238,9 @@
     settingsDialog?.showModal();
   }
   async function enableMemory(enabled:boolean):Promise<void>{
-    if(learningBusy)return;
+    if(learningBusy || !memoryStartupReady)return;
     if(!enabled){
+      learningBusy=true;
       ++memoryLoadGeneration;
       memoryLoadState='idle';
       learnedRules=[];
@@ -246,7 +248,8 @@
       chooseRememberSelection(false);
       consentState='off';
       try{localStorage.setItem('anonymat-learning-consent-v1','off');}catch{memoryFailure();}
-      consentDialog?.close();
+      try{await saveMemoryConsent('off');}catch{memoryFailure();}
+      finally{learningBusy=false;consentDialog?.close();}
       return;
     }
     learningBusy=true;
@@ -255,7 +258,7 @@
     const queued=[...pendingLearning];
     try{
       const saved=await loadLearnedRules();
-      if(queued.length)await saveLearnedRules(queued);
+      await saveMemoryConsent('on',queued);
       learnedRules=mergeRemembered(saved,queued);
       pendingLearning=[];
       consentState='on';
@@ -288,13 +291,23 @@
         }
       }
     }catch{ /* Private browsing can restrict site storage. */ }
-    consentState=pref;
+    // The durable consent record and its rules share an IndexedDB origin.
+    // Migrate explicit legacy consent only; unknown is never permission.
+    void (async()=>{
+      try{
+        const stored=await loadMemoryConsent();
+        const effective=pref==='off'?'off':(stored??pref);
+        if(effective!=='unknown'&&effective!==stored)await saveMemoryConsent(effective);
+        consentState=effective;
+        if(effective==='on')await reloadLearnedRules();
+      }catch{consentState='unknown';memoryFailure();}
+      finally{memoryStartupReady=true;}
+    })();
     void checkPersistentStorage();
     let firstRunAccepted=false;
     try{firstRunAccepted=localStorage.getItem(FIRST_RUN_ACK_KEY)==='accepted';}
     catch{ /* A blocked store means the warning will reappear on reload. */ }
     if(!firstRunAccepted)firstRunDialog?.showModal();
-    if(pref==='on')void reloadLearnedRules();
     return ()=>{
       ++memoryLoadGeneration;
       window.clearTimeout(reviewPromptTimer);
@@ -1386,8 +1399,8 @@
       <p>{t("Auch Namen und andere personenbezogene Angaben werden dabei im Klartext im Browserprofil gespeichert. Vollständige Texte und Platzhalter-Zuordnungen werden nicht gespeichert. In den Einstellungen kannst du die Regeln einzeln oder vollständig löschen.")}</p>
     </div>
     <div class="review-actions">
-      <button type="button" class="secondary-button" disabled={learningBusy} onclick={() => {void enableMemory(false);}}>{t("Nur diesen Text")}</button>
-      <button type="button" class="primary-button" disabled={learningBusy} onclick={() => {void enableMemory(true);}}>{learningBusy?t("Wird gespeichert…"):t("Lokales Gedächtnis aktivieren")}</button>
+      <button type="button" class="secondary-button" disabled={!memoryStartupReady||learningBusy} onclick={() => {void enableMemory(false);}}>{t("Nur diesen Text")}</button>
+      <button type="button" class="primary-button" disabled={!memoryStartupReady||learningBusy} onclick={() => {void enableMemory(true);}}>{learningBusy?t("Wird gespeichert…"):t("Lokales Gedächtnis aktivieren")}</button>
     </div>
   </dialog>
 
@@ -1580,7 +1593,7 @@
       <section class="settings-section" aria-labelledby="settings-learning">
         <h3 id="settings-learning">{t("Gelernte Ersetzungen")}</h3>
         <label class="settings-toggle">
-          <input type="checkbox" checked={consentState==='on'} onchange={event=>{void enableMemory(event.currentTarget.checked);}} />
+          <input type="checkbox" checked={consentState==='on'} disabled={!memoryStartupReady||learningBusy} onchange={event=>{void enableMemory(event.currentTarget.checked);}} />
           <span><strong>{t("Manuelle Ersetzungen merken")}</strong><small>{t("Dauerhaft gemerkte Begriffe werden künftig automatisch pseudonymisiert. Die Originalbegriffe bleiben lokal im Browserprofil gespeichert.")}</small></span>
         </label>
         {#if consentState==='on'}
