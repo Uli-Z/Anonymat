@@ -1,4 +1,4 @@
-import { isClinicalAbbreviation } from './clinical-context';
+import { isClinicalAbbreviation, isClinicalOrdinaryWord } from './clinical-context';
 import { findTerms } from './term-index';
 import givenNames from '../data/given-names.json';
 import familyNames from '../data/family-names.json';
@@ -42,7 +42,7 @@ const nonPersonWords = new Set(('krankenhaus klinik klinikum arztpraxis praxis p
 // nouns/adjectives. An explicit title wins; dictionary evidence alone does not.
 const ambiguousNames = new Set(('bauer berger bergmann braun fischer fuchs kaiser keller klein koch könig lange schwarz weiß weiss wolf richter schuster schreiber wagner winter sommer rosa mai stern stein buch engel vogel müller morgen').split(/\s+/u));
 const strongPersonalVerb = /^\s+(?:sagte|berichtete|erzählte|erklärte|fragte|antwortete|schrieb|bestätigte|rief|unterschrieb|sprach|meldete)\b/iu;
-const blockedName = (value:string):boolean => nonPersonWords.has(fold(value)) || isClinicalAbbreviation(value);
+const blockedName = (value:string):boolean => nonPersonWords.has(fold(value)) || isClinicalAbbreviation(value) || isClinicalOrdinaryWord(value);
 const horizontal = String.raw`[\t \u00a0\u202f]`;
 const nameWord = String.raw`\p{Lu}[\p{L}\p{M}'’-]+`;
 const namePart = String.raw`(?:(?:von|van|de|zu|del|da|di)(?:${horizontal}+(?:der|den|dem|la|le))?${horizontal}+)?${nameWord}`;
