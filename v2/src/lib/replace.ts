@@ -1,3 +1,4 @@
+import {resolveNumericDateOrder} from './date-locale';
 import type { RestorationObserver } from './restoration-spans';
 import { parseDate, scanDates, shiftIsoDay, calendarDayDifference, formatLike, WEEKDAYS, SHORT_WEEKDAYS, type NumericDateOrder, type DateReplacement } from './dates';
 import type { Finding, Kind } from './detect';
@@ -82,7 +83,10 @@ export function maskText(
   // Resolve contextual partials by original offsets (e.g. "im März" marks just "März").
   const partialBySpan=new Map(scanPartialDates(source,{numericOrder:dateOptions.numericOrder})
     .map(hit=>[hit.start+':'+hit.end,hit] as const));
-  const completeDates=scanDates(source,{numericOrder:dateOptions.numericOrder}).matches;
+  const fullScan=scanDates(source,{numericOrder:dateOptions.numericOrder});
+  const completeDates=fullScan.matches;
+  const completeBySpan=new Map(completeDates.map(hit=>[hit.start+':'+hit.end,hit] as const));
+  const documentOrder=resolveNumericDateOrder(dateOptions.numericOrder,source);
   // In "28.02.-02.03.2025" the year of 28 February is inferable from the
   // complete second date. This keeps independent replacements chronologically
   // consistent across leap days and year boundaries.
@@ -100,7 +104,7 @@ export function maskText(
     return length!==null && length>=0 && length<=366 ?firstYear:undefined;
   }
   const warnings: string[] = [];
-  for(const item of scanDates(source,{numericOrder:dateOptions.numericOrder}).issues){
+  for(const item of fullScan.issues){
     warnings.push('Datum "'+item.text+'": '+item.reason+' – bitte manuell prüfen.');
   }
   let pos = 0;
@@ -140,7 +144,7 @@ export function maskText(
       (spec?.mode==='shift-date' ||
        (dateOptions.dateShiftEnabled && spec?.mode!== 'token' && spec?.mode!=='custom-token'));
     if(shiftThisDate){
-      const parsed=parseDate(match.text,{numericOrder:dateOptions.numericOrder});
+      const parsed=completeBySpan.get(match.start+':'+match.end)??parseDate(match.text,{numericOrder:documentOrder});
       const offset=dateOptions.offsetDays;
       const validOffset=Number.isSafeInteger(offset) && offset!==0 && Math.abs(offset as number)<=3650;
       const changed=parsed && validOffset ?shiftIsoDay(parsed.iso,offset as number):null;
@@ -152,7 +156,7 @@ export function maskText(
       }
       const partial=!parsed
         ? partialBySpan.get(match.start+':'+match.end)
-          ?? parsePartialDate(match.text,{numericOrder:dateOptions.numericOrder})
+          ?? parsePartialDate(match.text,{numericOrder:documentOrder})
         :null;
       const originalIso=partial?partialOriginalIso(partial,yearOfConnectedShortDate(partial)):null;
       const weekdayNear=!!partial && hasAdjacentWeekday(source,match.start,match.end);
