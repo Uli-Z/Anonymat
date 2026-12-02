@@ -19,8 +19,16 @@ export interface AnalysisRequest {
   rules:Record<string,ReplacementRule>;
   dateOptions:DateMaskOptions;
 }
+import type { RestorationSpan } from './restoration-spans';
+export interface RestoreScreenRequest {
+  type:'screen-restoration';id:number;text:string;
+  restored:RestorationSpan[];issues:RestorationSpan[];
+  numericOrder:'auto'|'DMY'|'MDY';enabledKinds:DetectionSettings;learned?:LearnedRule[];
+}
+export type WorkerRequest=AnalysisRequest|RestoreScreenRequest;
 export type AnalysisMessage =
   | {type:'ready';counts:{cities:number;cityHomonyms:number;first:number;last:number;streets:number}}
   | {type:'stage';id:number;stage:'detect'|'replace';completed:number}
   | {type:'result';id:number;reviewed:ReviewedDocument;prepared:MaskedResult;elapsedMs:number}
+  | {type:'screen-result';id:number;spans:RestorationSpan[]}
   | {type:'error';id:number;message:string};
