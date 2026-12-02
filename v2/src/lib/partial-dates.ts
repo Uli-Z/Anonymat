@@ -236,6 +236,70 @@ export function partialOriginalIso(
   const iso=String(referenceYear).padStart(4,'0')+'-'+String(match.month).padStart(2,'0')+'-'+String(match.day).padStart(2,'0');
   return shiftIsoDay(iso,0);
 }
+
+/** A month period has deliberately coarse precision. The midpoint is only a
+ * deterministic rendering anchor; the exact shifted endpoints stay local.
+ */
+export function monthPeriod(match:PartialMatch):MonthPeriod|null{
+  if(match.precision!=='month-only'&&match.precision!=='month-year')return null;
+  return {month:match.month,year:match.year,part:match.approximation??'whole'};
+}
+export function monthPeriodKey(period:MonthPeriod):string{
+  return (period.year??'*')+'-'+period.month+'-'+period.part;
+}
+function periodIso(year:number,month:number,day:number):string{
+  return String(year).padStart(4,'0')+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+}
+function initialCase(value:string,template:string):string{
+  if(template===template.toUpperCase())return value.toUpperCase();
+  return /^\p{Lu}/u.test(template)?value[0].toUpperCase()+value.slice(1):value;
+}
+export function formatMonthPeriod(period:MonthPeriod,template:PartialMatch):string{
+  const {month,year,part}=period;
+  const monthNumber=String(month).padStart(template.padMonth?2:1,'0');
+  if(part==='whole'&&template.style==='numeric')return monthNumber+(template.separator??'/')+year;
+  if(part==='whole'&&template.style==='year-month')return year+(template.separator??'-')+monthNumber;
+  const word=(template.short?SHORT_MONTHS:MONTHS)[template.language][month-1];
+  let value=word;
+  if(part!=='whole'){
+    const index=part==='early'?0:part==='mid'?1:2;
+    const prefix:Record<DateLanguage,string[]>={
+      de:['Anfang ','Mitte ','Ende '],en:['early ','mid-','late '],
+      fr:['début ','mi-','fin '],es:['principios de ','mediados de ','finales de '],
+      ru:/^в\s/iu.test(template.text)?['в начале ','в середине ','в конце ']:['начало ','середина ','конец ']
+    };
+    value=prefix[template.language][index]+word;
+  }else if(template.language==='ru'){
+    const prepositional=['январе','феврале','марте','апреле','мае','июне','июле','августе','сентябре','октябре','ноябре','декабре'];
+    const nominative=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+    if(prepositional.includes(template.text.toLowerCase()))value=prepositional[month-1];
+    else if(!template.short)value=nominative[month-1];
+  }
+  if(template.monthDot)value+='.';
+  if(year!==undefined)value+=(template.language==='es'?' de ':' ')+year;
+  return initialCase(value,template.text);
+}
+export function shiftMonthPeriod(match:PartialMatch,offset:number):ShiftedPartial|null{
+  const original=monthPeriod(match);
+  if(!original||!Number.isSafeInteger(offset)||offset===0||Math.abs(offset)>3650)return null;
+  const year=original.year??INTERNAL_PARTIAL_REFERENCE_YEAR;
+  const lastDay=daysInMonth(original.month,year);
+  const first=original.part==='mid'?11:original.part==='late'?21:1;
+  const last=original.part==='early'?10:original.part==='mid'?20:lastDay;
+  const originalStart=periodIso(year,original.month,first),originalEnd=periodIso(year,original.month,last);
+  const originalIso=periodIso(year,original.month,Math.floor((first+last)/2));
+  const shiftedStart=shiftIsoDay(originalStart,offset),shiftedEnd=shiftIsoDay(originalEnd,offset),shiftedIso=shiftIsoDay(originalIso,offset);
+  if(!shiftedStart||!shiftedEnd||!shiftedIso)return null;
+  const [y,m,d]=shiftedIso.split('-').map(Number);
+  const shifted:MonthPeriod={month:m,year:original.year===undefined?undefined:y,
+    part:original.part==='whole'?'whole':d<=10?'early':d<=20?'mid':'late'};
+  // A rounded expression which would reveal the same original period is
+  // protected with a token rather than pretending it was pseudonymized.
+  if(monthPeriodKey(original)===monthPeriodKey(shifted))return null;
+  return {original:match.text,shifted:formatMonthPeriod(shifted,match),originalIso,shiftedIso,
+    period:{original,shifted,originalStart,originalEnd,shiftedStart,shiftedEnd,language:match.language}};
+}
+
 /**
  * When editing two yearless dates, choose the nearest calendar displacement.
  * This handles transitions like 11 November → 10 January as +60 rather than
@@ -287,15 +351,37 @@ export function restoreShiftedPartialDates(
     .filter(iso=>shiftIsoDay(iso,0)!==null);
   if(!anchors.length)return {text:source,warnings:[],changed:0};
   const knownByDayMonth=new Map<string,ShiftedPartial>();
+  const knownPeriods=new Map<string,ShiftedPartial[]>();
   const key=(iso:string)=>iso.slice(5);
   for(const entry of ledger){
+    if(entry.period){
+      const periodKey=monthPeriodKey(entry.period.shifted);
+      const entries=knownPeriods.get(periodKey)??[];
+      entries.push(entry);knownPeriods.set(periodKey,entries);continue;
+    }
     if(!knownByDayMonth.has(key(entry.shiftedIso)))knownByDayMonth.set(key(entry.shiftedIso),entry);
   }
   const offset=options.offsetDays;
   const canDerive=Number.isSafeInteger(offset)&&offset!==0&&Math.abs(offset as number)<=3650;
   let text='',pos=0,changed=0;
   const warnings:string[]=[];
-  for(const match of scanPartialDates(source,{...options,shiftedPartialDates:ledger.map(entry=>entry.shiftedIso)})){
+  for(const match of scanPartialDates(source,{...options,shiftedPartialDates:ledger.filter(entry=>!entry.period).map(entry=>entry.shiftedIso)})){
+    const period=monthPeriod(match);
+    if(period){
+      const entries=knownPeriods.get(monthPeriodKey(period))??[];
+      if(!entries.length)continue;
+      text+=source.slice(pos,match.start);
+      const unique=new Set(entries.map(entry=>monthPeriodKey(entry.period!.original)));
+      const known=entries.find(entry=>entry.shifted===match.text)??entries[0];
+      const value=unique.size===1
+        ? (known.shifted===match.text?known.original:formatMonthPeriod(known.period!.original,match))
+        : match.text;
+      const success=unique.size===1;
+      observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+value.length,restored:success});
+      text+=value;pos=match.end;
+      if(success)changed++;else warnings.push('Mehrdeutige verschobene Monatsangabe "'+match.text+'" bitte manuell prüfen.');
+      continue;
+    }
     if(match.precision!=='day-month' && match.precision!=='ambiguous')continue;
     text+=source.slice(pos,match.start);
     const dayMonth=String(match.month).padStart(2,'0')+'-'+String(match.day).padStart(2,'0');
