@@ -12,8 +12,9 @@ test('portable HTML works with the network disabled from first launch',async({pa
   await page.addInitScript(()=>localStorage.setItem('anonymat-first-run-ack-v2','accepted'));
   await page.goto(html);
   await page.locator('.cm-content').fill('Frau Müller, Kontakt anna@example.org.');
-  await page.getByRole('button',{name:/Ergebnis prüfen/}).click();
+  await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
   await expect(page.locator('.preview')).toContainText('Frau [PERSON_001], Kontakt [EMAIL_001].');
+  await page.getByRole('button',{name:/KI-Antwort einfügen/}).click();
   await page.getByRole('textbox',{name:'KI-Antwort mit Platzhaltern'}).fill('Frau [PERSON_001]; [EMAIL_001]; [PERSON_999].');
   await expect(page.locator('.restore-preview')).toContainText('Frau Müller; anna@example.org; [PERSON_999].');
   await expect(page.getByText('1 markierte Stellen sind möglicherweise neu oder nicht wiederhergestellt. Bitte prüfen.')).toBeVisible();
