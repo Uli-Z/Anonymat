@@ -113,6 +113,8 @@ const ENGLISH:Readonly<Record<string,string>>={
   "Prüfung der Rückübersetzung fehlgeschlagen. Bitte Text manuell prüfen.": "Restoration check failed. Please review the text manually.",
   "markierte Stellen sind möglicherweise neu oder nicht wiederhergestellt. Bitte prüfen.": "highlighted passages may be new or unresolved. Please review them.",
   "Keine weiteren Auffälligkeiten erkannt. Bitte den Text trotzdem prüfen.": "No further issues detected. Please review the text anyway.",
+  "KI-Hinweis": "AI instructions",
+  "Standardmäßig deaktiviert. Fügt dem kopierten Text eine englische Anweisung zum Umgang mit Pseudonymen und verschobenen Daten hinzu.": "Off by default. Adds English instructions for handling pseudonyms and shifted dates to the copied text.",
   "Englische KI-Anweisung beim Kopieren voranstellen": "Include English AI instructions when copying",
   "KI-Anweisung anzeigen": "Show AI instructions",
   "Kopiert!": "Copied!",
