@@ -3,7 +3,7 @@
   import { onMount, tick } from 'svelte';
   import { version as appVersion } from '../package.json';
   import {resolveNumericDateOrder} from './lib/date-locale';
-  import { AI_INSTRUCTIONS, clipboardText } from './lib/ai-instructions';
+  import { buildAIInstructions, instructionModes, clipboardText } from './lib/ai-instructions';
   import { browserLanguages, loadLanguagePreference, resolveLanguage, saveLanguagePreference, translate, translateDiagnostic, type LanguagePreference } from './lib/ui-i18n';
   import MarkedEditor from './components/MarkedEditor.svelte';
   import { KIND_LABELS, sameTerm, overlaps as spansOverlap, type Finding, type Kind, type DetectionSettings } from './lib/detect-types';
@@ -539,7 +539,7 @@
     reply,exportSnapshot?.mapping ?? prepared.mapping,
     exportSnapshot?.shiftedDates ?? prepared.dates.map(date=>date.shiftedIso),
     exportSnapshot?.partialDates ?? prepared.partialDates,
-    exportSnapshot?.offset ?? dateOffset,numericOrder
+    exportSnapshot?.offset ?? dateOffset,numericOrder,true
   ));
   let restoreReviewSpans=$state<RestorationSpan[]>([]);
   let restoreReviewStatus=$state<'idle'|'checking'|'done'|'error'>('idle');
@@ -935,7 +935,7 @@
     };
     const job=latestJob;
     clearMaskedCopyFeedback();
-    const success=await copy(clipboardText(prepared.text,includeAIInstructions),'Pseudonymisierter Text',false);
+    const success=await copy(clipboardText(prepared.text,includeAIInstructions,instructionModes(prepared)),'Pseudonymisierter Text',false);
     if(success)exportSnapshot=snapshot;
     if(job!==latestJob)return;
     maskedCopyFeedback=success?'success':'error';
@@ -1526,7 +1526,7 @@
         {#if includeAIInstructions}
           <details class="settings-details">
             <summary>{t("KI-Anweisung anzeigen")}</summary>
-            <p lang="en">{AI_INSTRUCTIONS}</p>
+            <p lang="en" style="white-space:pre-wrap">{buildAIInstructions(instructionModes(prepared))}</p>
           </details>
         {/if}
       </section>
