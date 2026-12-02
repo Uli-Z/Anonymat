@@ -52,7 +52,7 @@ describe('document-wide numeric date preference',()=>{
     expect(restoreShiftedDates('04/09/2026',['2026-04-09'],30,{numericOrder:'locale'}).text).toBe('03/10/2026');
   });
   it('warns and highlights a genuine ledger collision instead of guessing',()=>{
-    const result=restoreForReview('05/08/2025',[],['2025-08-05','2025-05-08'],30,'locale');
+    const result=restoreForReview('05/08/2025',[],['2025-08-05','2025-05-08'],[],30,'locale');
     expect(result.text).toBe('05/08/2025');
     expect(result.warnings).toHaveLength(1);
     expect(screenRestoration(result.text,result.restoredSpans,result.issueSpans,'locale').map(x=>x.text)).toContain('05/08/2025');
