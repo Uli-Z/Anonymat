@@ -8,7 +8,7 @@ import {maskText,restoreText} from '../src/lib/replace';
 
 describe('stability: clinical text without real personal data',()=>{
   it('does not turn conventional medical shorthand into person names or signatures',()=>{
-    for(const word of ['MRT','CT','EKG','CRP','INR','TSH','NIV','Hb','eGFR']){
+    for(const word of ['MRT','CT','EKG','CRP','INR','TSH','NIV','Hb','eGFR','pH']){
       expect(scanPersonNames('Dr. '+word+'.'),word).toEqual([]);
       expect(scanContextMarkers('['+word+']'),word).toEqual([]);
       expect(scanContextMarkers(' /'+word),word).toEqual([]);
@@ -30,7 +30,7 @@ describe('stability: clinical text without real personal data',()=>{
     expect(detectPII(source).some(hit=>hit.kind==='CITY' && hit.text==='Bremen')).toBe(true);
   });
   it('does not mistake substrings of ordinary compound words for streets or names',()=>{
-    const source='Beatmungsentwöhnungsversuch und Bewegung';
+    const source='Beatmungsentwöhnungsversuch und Bewegung. Atemweg und Zugangsweg.';
     expect(detectPII(source).filter(hit=>hit.confidence!=='review')).toEqual([]);
   });
   it('preserves explicit manual classification even for protected clinical shorthand',()=>{
