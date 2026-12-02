@@ -1,21 +1,28 @@
-# Anonymat 2.1.0-alpha.4
+# Anonymat 2.1.0-alpha.5
 
-Fourth experimental preview for manual acceptance testing. The stable 2.0.1 release remains unchanged.
+Fünfte Alpha zur manuellen Abnahme / Fifth preview for manual acceptance testing. Stable 2.0.1 remains unchanged.
 
-## Changes
+## Deutsch
 
-- Preserves the focused three-step workflow, downloadable HTML, localized About dialog, reset confirmation and debounced analysis introduced in alpha.1–3.
-- Improved clinical abbreviation, measurement, name and institution/location recognition. General number detection is opt-in for new settings.
-- Improved date round-trips across German, English (including US formats), French, Spanish and Russian; vague month periods are reversible tokens, not guessed dates.
-- Reopened review controls; omitted placeholders are informational rather than errors.
-- Optional English AI instructions when copying the pseudonymized text.
-- Local re-screening of restored responses highlights potentially new or unresolved information without modifying it.
-- Explicit per-mark choice of document-only versus persistent learning; clearer storage status and recovery.
-- Automated checks cover full offline dictionaries, single-file builds, browser interactions and offline launch.
+- Ortsnamen in Bindestrich-Komposita wie Bremen-Ost werden erkannt. Plausible Namen in bestimmten zusammengeschriebenen Komposita werden zur Prüfung vorgeschlagen.
+- Europäische Datumsreihenfolge als Standard; wahlweise US-Format ausschließlich bei hinreichend eindeutig englischem Text. Original und KI-Antwort werden unabhängig voneinander bewertet. Eindeutige bekannte Datumszuordnungen haben Vorrang; echte Mehrdeutigkeiten werden markiert.
+- Ungefähre Monatsangaben wie Anfang August werden als Kalenderintervalle verschoben und in ähnlich grober Form ausgegeben. Die ursprüngliche Zuordnung bleibt im Arbeitsspeicher; Rückführung auch bei Übersetzung ins Französische, Englische, Spanische oder Russische.
+- Beschleunigung der Datums- und Spracherkennung: keine erneute Sprachanalyse pro Fundstelle; effizientere Prüfung überlappender Daten. Belastungstests für große Texte und zahlreiche Monatsangaben.
+- Alle Funktionen der Alpha 4 bleiben enthalten.
 
-Download `anonymat-2.1.0-alpha.4.html` and open it directly in a modern browser. No installation required.
+**Einschränkungen:** Monatsangaben bleiben gerundet; unveränderte oder nicht eindeutig reversible Perioden werden als Platzhalter geschützt. Die Heuristik erkennt nicht jede Sprache oder jeden Eigennamen sicher. Die vollständige Ausgabe stets manuell prüfen.
 
-**Alpha warning:** experimental software, not a guarantee of anonymization. Always verify the entire text before external use. Remembered terms are stored unencrypted in the local browser profile only with consent. Browser storage may be deleted by the browser or user.
+## English
+
+- Recognizes place names in hyphenated compounds such as Bremen-Ost; suggests review of selected plausible unhyphenated compounds.
+- European day/month/year by default; optional US ordering for confidently English text only. Source and AI response are evaluated independently. Unique known date mappings take precedence; real ambiguity is flagged.
+- Approximate month expressions are shifted as calendar intervals and rendered with comparable precision. Original mappings remain in session memory, including multilingual restoration.
+- Faster date and language analysis with one language inference per scan and efficient overlap checks; large-document and month-heavy regression benchmarks.
+- Includes all previous alpha 4 features.
+
+**Limitations:** Coarse dates remain approximate; unchanged or ambiguous periods use reversible tokens. Heuristics cannot guarantee complete detection or anonymization. Always review the entire output before external use. Explicitly remembered terms are stored unencrypted in the local browser profile, subject to browser storage restrictions.
+
+Download `anonymat-2.1.0-alpha.5.html` and open it directly in a modern browser. No installation required.
 
 Stable: https://uli-z.github.io/Anonymat/
 Alpha: https://uli-z.github.io/Anonymat/alpha/
