@@ -82,11 +82,10 @@ test('number detection toggle persists and affects the next text',async({page})=
   const settings=page.locator('dialog.settings-dialog');
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   const numbers=settings.getByRole('checkbox',{name:'Zahlen',exact:true});
-  await expect(numbers).toBeChecked();
+  await expect(numbers).not.toBeChecked();
   await expect(settings.getByRole('checkbox',{name:'IBAN'})).toBeVisible();
   await expect(settings.locator('.detection-category-option')).toHaveCount(18);
   await expect(settings.locator('details').filter({hasText:'Weitere Kategorien einzeln einstellen'})).toHaveCount(0);
-  await numbers.uncheck();
   await settings.getByRole('button',{name:'Schließen',exact:true}).click();
   await page.locator('.cm-content').fill('Die Länge beträgt 128 cm.');
   await page.getByRole('button',{name:/Ergebnis prüfen/}).click();
@@ -99,4 +98,7 @@ test('number detection toggle persists and affects the next text',async({page})=
   await page.locator('.cm-content').fill('Die Länge beträgt 128 cm.');
   await page.getByRole('button',{name:/Ergebnis prüfen/}).click();
   await expect(page.locator('.preview')).toContainText('[NUMBER_001] cm');
+  await page.getByRole('button',{name:/Neuer Text/}).click();
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  await expect(numbers).toBeChecked();
 });
