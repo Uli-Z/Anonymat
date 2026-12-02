@@ -196,7 +196,14 @@ export function scanPersonNames(text:string):NameHit[]{
     const key=fold(name);
     if(blockedName(name))continue;
     const first=firstNames.has(key),last=surnames.has(key);
-    if(!first&&!last)continue;
+    if(!first&&!last){
+      // A small set of semantically personal German compound suffixes.
+      // Dictionary evidence alone is not enough for automatic replacement.
+      const compound=/^(\p{Lu}[\p{L}\p{M}]{2,})(?:familie|haushalt|ehepaar)$/u.exec(name);
+      if(compound&&!blockedName(compound[1])&&(frequentLast.has(fold(compound[1]))||learned.has(compound[1])))
+        hits.push({start,text:compound[1],kind:'LAST_NAME',confidence:'review'});
+      continue;
+    }
     const before=text.slice(Math.max(0,start-70),start);
     const after=text.slice(end,end+70);
     if(articleBefore.test(before))continue;
