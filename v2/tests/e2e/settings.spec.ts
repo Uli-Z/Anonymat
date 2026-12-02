@@ -121,9 +121,10 @@ test('European default and persistent English-only US date preference',async({pa
   await expect(page.locator('.preview')).toContainText('09.01.2025');
   await page.getByRole('button',{name:'Text kopieren'}).click();
   await page.getByRole('button',{name:'KI-Antwort einfügen'}).click();
-  await page.getByRole('textbox',{name:'KI-Antwort mit Platzhaltern'}).fill('Le patient a été transféré le 09/01/2025, puis le 12/02/2025.');
+  await page.getByRole('textbox',{name:'KI-Antwort mit Platzhaltern'}).fill('Le patient a été transféré le 09/01/2025, puis le [12/02/2025]. Date historique: 14/07/1789.');
   await expect(page.locator('.restore-preview')).toContainText('10/12/2024');
   await expect(page.locator('.restore-preview')).toContainText('13/01/2025');
+  await expect(page.locator('.restore-preview .restore-review-mark')).toContainText('14/07/1789');
   await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
   await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
@@ -152,7 +153,10 @@ test('AI instructions are off by default, configurable only in settings and pers
   await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
   await expect(page.locator('.result-notices').getByRole('checkbox')).toHaveCount(0);
   await page.getByRole('button',{name:'Text kopieren'}).click();
-  expect(await page.evaluate(()=>localStorage.getItem('test-ai-copy'))).toContain('Calendar dates and month expressions in square brackets');
+  const copied=await page.evaluate(()=>localStorage.getItem('test-ai-copy'));
+  expect(copied).toContain('Opaque identifiers');
+  expect(copied).not.toContain('Calendar dates and month expressions in square brackets');
+  expect(copied).toContain('Kontakt [EMAIL_001]');
 });
 test('standalone months and full dates are marked and restored from bracketed French output',async({page})=>{
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
@@ -168,4 +172,28 @@ test('standalone months and full dates are marked and restored from bracketed Fr
   await page.getByRole('button',{name:'KI-Antwort einfügen'}).click();
   await page.getByRole('textbox',{name:'KI-Antwort mit Platzhaltern'}).fill('En [septembre], puis le [21/01/2025].');
   await expect(page.locator('.restore-preview')).toContainText('En août, puis le 10/12/2024.');
+});
+
+test('AI clipboard prefix contains examples only for actual shifted dates',async({page})=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async(value:string)=>{localStorage.setItem('test-ai-copy',value);}}});
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  const settings=page.locator('dialog.settings-dialog');
+  await settings.getByRole('checkbox',{name:/Englische KI-Anweisung beim Kopieren voranstellen/}).check();
+  await settings.locator('#date-shift-mode').selectOption('manual');
+  await settings.locator('#date-offset').fill('42');
+  await settings.getByRole('button',{name:'Schließen',exact:true}).click();
+  await page.locator('.cm-content').fill('Anfang August; 10.12.2024');
+  await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
+  await page.getByRole('button',{name:'Text kopieren'}).click();
+  const copied=await page.evaluate(()=>localStorage.getItem('test-ai-copy'));
+  expect(copied).toContain('[18 octobre 2025]');
+  expect(copied).toContain('[18 октября 2025]');
+  expect(copied).toContain('[mi-septembre]');
+  expect(copied).not.toContain('Opaque identifiers');
+  expect(copied).not.toContain('Equivalent fictional yearless examples');
+  expect(copied).not.toContain('10.12.2024');
+  expect(copied).toContain('[Mitte September]; [21.01.2025]');
 });
