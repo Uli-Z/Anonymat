@@ -89,11 +89,11 @@
   const downloadName = `anonymat-${appVersion}.html`;
   const repositoryUrl = 'https://github.com/Uli-Z/Anonymat';
   function openAbout():void{quickAction=null;menu=null;aboutDialog?.showModal();}
-  let consentDialog: HTMLDialogElement | undefined;
   let reviewDialog: HTMLDialogElement | undefined;
   let consentState = $state<'unknown'|'on'|'off'>('unknown');
   let learnedRules = $state<LearnedRule[]>([]);
-  let pendingLearning = $state<LearnedRule[]>([]);
+  // Only rules explicitly selected for durable storage may enter this short-lived queue.
+  let pendingLearning:LearnedRule[]=[];
   let copyWarningDialog: HTMLDialogElement | undefined;
   let copyWarningAcceptedJob = -1;
   let learningBusy = $state(false);
@@ -256,23 +256,35 @@
       consentState='off';
       try{localStorage.setItem('anonymat-learning-consent-v1','off');}catch{memoryFailure();}
       try{await saveMemoryConsent('off');}catch{memoryFailure();}
-      finally{learningBusy=false;consentDialog?.close();}
+      finally{learningBusy=false;}
       return;
     }
     learningBusy=true;
     ++memoryLoadGeneration;
     memoryLoadState='loading';
-    const queued=[...pendingLearning];
     try{
       const saved=await loadLearnedRules();
+      const queued=pendingLearning;
+      pendingLearning=[];
+      // Commit consent and the first expressly selected terms atomically.
       await saveMemoryConsent('on',queued);
       learnedRules=mergeRemembered(saved,queued);
-      pendingLearning=[];
       consentState='on';
+      try{localStorage.setItem('anonymat-learning-consent-v1','on');}catch{/* IndexedDB is authoritative */}
+      // Further explicit marks made while the first write was in progress.
+      while(pendingLearning.length){
+        const batch=pendingLearning;
+        pendingLearning=[];
+        await saveLearnedRules(batch);
+        learnedRules=mergeRemembered(learnedRules,batch);
+      }
       memoryLoadState='ready';
-      try{localStorage.setItem('anonymat-learning-consent-v1','on');}catch{memoryFailure();}
-      consentDialog?.close();
-    }catch{memoryLoadState='error';memoryFailure();}
+    }catch{
+      pendingLearning=[];
+      memoryLoadState='error';
+      chooseRememberSelection(false);
+      memoryFailure();
+    }
     finally{learningBusy=false;}
   }
   onMount(()=>{
@@ -310,7 +322,11 @@
         consentState=effective;
         if(effective==='on')await reloadLearnedRules();
       }catch{consentState='unknown';memoryFailure();}
-      finally{memoryStartupReady=true;}
+      finally{
+        // Never treat a stale checkbox preference as fresh consent.
+        if(consentState!=='on')chooseRememberSelection(false);
+        memoryStartupReady=true;
+      }
     })();
     void checkPersistentStorage();
     let firstRunAccepted=false;
@@ -340,17 +356,19 @@
     menu=null;
   }
   function recordLearning(term:string,kind:Kind):void{
-    if(!rememberSelection)return;
+    if(!rememberSelection||!memoryStartupReady)return;
     const rule=makeRule(term,kind);
     if(!rule)return;
-    if(consentState==='on'){
+    if(consentState==='on'&&!learningBusy){
       // Only show a rule as permanently stored after the transaction commits.
       void saveLearnedRules([rule]).then(()=>{
         if(consentState==='on')learnedRules=mergeRemembered(learnedRules,[rule]);
-      }).catch(memoryFailure);
+      }).catch(()=>{chooseRememberSelection(false);memoryFailure();});
     }else{
       pendingLearning=mergeRemembered(pendingLearning,[rule]);
-      if(!consentDialog?.open)consentDialog?.showModal();
+      // The visible checkbox and subsequent mark are the explicit opt-in.
+      // No modal, no automatic learning from unconfirmed findings.
+      if(!learningBusy)void enableMemory(true);
     }
   }
   function updateLearned(rule:LearnedRule,patch:Pick<LearnedRule,'kind'>):void{
@@ -370,7 +388,7 @@
     }catch{memoryFailure();}
   }
   async function clearMemory():Promise<void>{
-    if(!window.confirm(t("Alle dauerhaft gelernten Begriffe aus diesem Browser löschen?")))return;
+    if(learningBusy||!window.confirm(t("Alle dauerhaft gelernten Begriffe aus diesem Browser löschen?")))return;
     try{await clearLearnedRules();learnedRules=[];pendingLearning=[];}catch{memoryFailure();}
   }
   function acceptAllSuggestions(kind?:Kind):void{
@@ -1263,7 +1281,7 @@
               <p>{t("Markiere Textstellen direkt im Originaltext.")}</p>
             </div>
           {:else}
-            <label class="remember-selection"><input type="checkbox" checked={rememberSelection} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}</span></label>
+            <label class="remember-selection"><input type="checkbox" aria-label={t("Dauerhaft merken")} checked={rememberSelection} disabled={!memoryStartupReady} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}<small class="remember-explanation">{t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")}</small></span></label>
             <div class="list-caption">{active.length} {t('von')} {findings.length} {t('Textstellen aktiv')} · {groups.length} {t('unterschiedliche Begriffe')}</div>
             <div class="findings-list">
               {#each groups as group (group.key)}
@@ -1364,25 +1382,13 @@
     <div class="settings-body">
       <p>{t('Die Mustererkennung hat')} {pendingGroups.length} {t('mögliche personenbezogene Begriffe gefunden. Sie wurden noch nicht pseudonymisiert.')}</p>
       <p>{t("Du kannst alle übernehmen oder die Vorschläge einzeln prüfen.")}</p>
-      <label class="remember-selection"><input type="checkbox" checked={rememberSelection} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}</span></label>
+      <label class="remember-selection"><input type="checkbox" aria-label={t("Dauerhaft merken")} checked={rememberSelection} disabled={!memoryStartupReady} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}<small class="remember-explanation">{t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")}</small></span></label>
       <p class="settings-note">{t("Bitte prüfe auch bei einer Sammelübernahme den vollständigen Ergebnistext.")}</p>
     </div>
     <div class="review-actions">
       <button type="button" class="secondary-button" onclick={() => reviewDialog?.close()}>{t("Später")}</button>
       <button type="button" class="secondary-button" onclick={reviewIndividually}>{t("Einzeln prüfen")}</button>
       <button type="button" class="primary-button" onclick={()=>acceptAllSuggestions()}>{t("Alle übernehmen")}</button>
-    </div>
-  </dialog>
-
-  <dialog class="consent-dialog" bind:this={consentDialog} aria-labelledby="consent-title">
-    <div class="settings-header"><h2 id="consent-title">{t("Ersetzungen dauerhaft merken?")}</h2></div>
-    <div class="settings-body">
-      <p>{t("Anonymat kann manuell bestätigte Begriffe samt Kategorie in diesem Browser speichern. In zukünftigen Texten werden diese Begriffe dann automatisch pseudonymisiert, ohne erneut nachzufragen.")}</p>
-      <p>{t("Auch Namen und andere personenbezogene Angaben werden dabei im Klartext im Browserprofil gespeichert. Vollständige Texte und Platzhalter-Zuordnungen werden nicht gespeichert. In den Einstellungen kannst du die Regeln einzeln oder vollständig löschen.")}</p>
-    </div>
-    <div class="review-actions">
-      <button type="button" class="secondary-button" disabled={!memoryStartupReady||learningBusy} onclick={() => {void enableMemory(false);}}>{t("Nur diesen Text")}</button>
-      <button type="button" class="primary-button" disabled={!memoryStartupReady||learningBusy} onclick={() => {void enableMemory(true);}}>{learningBusy?t("Wird gespeichert…"):t("Lokales Gedächtnis aktivieren")}</button>
     </div>
   </dialog>
 
@@ -1670,13 +1676,14 @@
             <option value="synthetic">{t("Pseudonym (Namen und Orte)")}</option>
           </select>
         </label>
-        <label class="remember-selection"><input type="checkbox" checked={rememberSelection} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}</span></label>
+        <label class="remember-selection"><input type="checkbox" aria-label={t("Dauerhaft merken")} checked={rememberSelection} disabled={!memoryStartupReady} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}<small class="remember-explanation">{t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")}</small></span></label>
         <div class="selection-bulk-actions">
           <button type="button" class="selection-bulk-confirm" disabled={!bulkChosenHits.length} onclick={()=>applyBulkSelection('mask')}>{t("Ausgewählte pseudonymisieren")} ({bulkChosenHits.length})</button>
           <button type="button" class="selection-bulk-ignore" disabled={!bulkChosenHits.length} onclick={()=>applyBulkSelection('exclude')}>{t("Ausgewählte nicht ersetzen")}</button>
         </div>
-      {:else}
-      <label class="remember-selection"><input type="checkbox" checked={rememberSelection} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}</span></label>
+      {/if}
+      {#if selectionHits.length===0}
+      <label class="remember-selection"><input type="checkbox" aria-label={t("Dauerhaft merken")} checked={rememberSelection} disabled={!memoryStartupReady} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}<small class="remember-explanation">{t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")}</small></span></label>
       <label class="selection-mode-control">
         {t("Ersetzen durch")}
         <select aria-label={t("Ersetzung für Textauswahl")} bind:value={selectionReplacementMode}>
@@ -1685,6 +1692,9 @@
           <option value="synthetic">{t("Pseudonym (Namen und Orte)")}</option>
         </select>
       </label>
+      {/if}
+      {#if selectionHits.length<=1}
+      {#if selectionHits.length===1}<p class="settings-note">{t("Oder die gesamte Auswahl neu zuordnen:")}</p>{/if}
       <button class="selection-default" type="button" onclick={() => addManual('OTHER')}>
         <strong>{t("Sonstiges")}</strong><small>{t("Allgemeiner Platzhalter")}</small>
       </button>
@@ -1719,9 +1729,9 @@
         {/each}
       </select>
       <div class="hit-actions">
-        <label class="remember-selection"><input type="checkbox" checked={rememberSelection} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}</span></label>
+        <label class="remember-selection"><input type="checkbox" aria-label={t("Dauerhaft merken")} checked={rememberSelection} disabled={!memoryStartupReady} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}<small class="remember-explanation">{t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")}</small></span></label>
         {#if isActive(selectedHit) && !selectedLearnedRule}
-          <button type="button" onclick={()=>{chooseRememberSelection(true);recordLearning(selectedHit!.text,selectedHit!.kind);menu=null;}}>{t("Diesen Begriff dauerhaft speichern")}</button>
+          <button type="button" disabled={!memoryStartupReady} title={t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")} onclick={()=>{chooseRememberSelection(true);recordLearning(selectedHit!.text,selectedHit!.kind);menu=null;}}>{t("Diesen Begriff dauerhaft speichern")}</button>
         {/if}
         {#if !isActive(selectedHit)}
           <p class="hit-status hit-status-review">{t("Vorschlag – noch nicht pseudonymisiert")}</p>

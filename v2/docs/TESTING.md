@@ -33,3 +33,7 @@ Nur synthetische Daten für Tests verwenden. Keine medizinischen Originaldaten i
 - Browser: Prüfung der tatsächlichen portablen HTML-Datei inklusive Rückübersetzungsmarkierungen, erneuter Analyse bei Änderungen und selektiver Begriffs-Speicherung über Dokumentwechsel und Reload.
 
 Die Testkorpora sind ausschließlich synthetisch. Auch bestandene Tests garantieren keine vollständige Erkennung privater Informationen. Ein persistenter Speicherstatus ist vom jeweiligen Browser abhängig; die App zeigt nur an, was die Storage API tatsächlich bestätigt.
+
+## Lernen ohne zusätzlichen Dialog
+
+Die Wahl „Dauerhaft merken“ ist bei der Markierung sichtbar; der Originalbegriff und die Kategorie werden erst nach ausdrücklicher Übernahme im lokalen IndexedDB-Speicher abgelegt. Ohne Auswahl gelten Markierungen nur im aktuellen Text. Eine alte Auswahl darf bei deaktiviertem Gedächtnis keine Zustimmung ersetzen. Browser-Tests prüfen die erste Speicherung, die Sammelübernahme, Dokumentwechsel, Reload und Löschen. Keine Texte oder Zuordnungstabellen werden gespeichert.

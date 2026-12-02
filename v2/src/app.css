@@ -600,3 +600,7 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
 
 .remember-selection { display:flex; align-items:center; gap:0.5rem; padding:0.35rem 0; font-size:0.85rem; cursor:pointer; }
 .remember-selection input { flex-shrink:0; }
+
+/* Keep the consent explanation visible in the action itself, not a second dialog. */
+.remember-explanation{display:block;font-size:.75rem;line-height:1.35;color:#506675;margin-top:3px;}
+.hit-popover,.selection-popover{max-height:calc(100dvh - 24px);overflow-y:auto;}

@@ -16,6 +16,12 @@ async function markLastWord(page:import('@playwright/test').Page,word:string,rem
   await checkbox.setChecked(remember);
   await popover.getByRole('button',{name:'Name',exact:true}).click();
 }
+async function expectStored(page:import('@playwright/test').Page,term:string):Promise<void>{
+  await expect(page.getByRole('dialog',{name:'Ersetzungen dauerhaft merken?'})).not.toBeVisible();
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  await expect(page.getByRole('button',{name:'Gelernten Begriff '+term+' löschen'})).toBeVisible();
+  await page.getByRole('button',{name:'Schließen',exact:true}).click();
+}
 test.beforeEach(async({page})=>{
   await page.addInitScript(() => localStorage.setItem('anonymat-first-run-ack-v2','accepted'));
   await page.goto(html);
@@ -24,10 +30,7 @@ test.beforeEach(async({page})=>{
 test('explicit permanent selection and local consent make the term active in the next document',async({page})=>{
   await page.locator('.cm-content').fill('Bitte Zorbel');
   await markLastWord(page,'Zorbel');
-  const consent=page.getByRole('dialog',{name:'Ersetzungen dauerhaft merken?'});
-  await expect(consent).toBeVisible();
-  await consent.getByRole('button',{name:'Lokales Gedächtnis aktivieren'}).click();
-  await expect(consent).not.toBeVisible();
+  await expectStored(page,'Zorbel');
   await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
   await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await page.locator('.cm-content').fill('Zorbel antwortet.');
@@ -41,9 +44,7 @@ test('explicit permanent selection and local consent make the term active in the
 test('stored rules survive reload and can be deleted without an auto-apply checkbox',async({page})=>{
   await page.locator('.cm-content').fill('Bitte Zorbel');
   await markLastWord(page,'Zorbel');
-  const consent=page.getByRole('dialog',{name:'Ersetzungen dauerhaft merken?'});
-  await consent.getByRole('button',{name:'Lokales Gedächtnis aktivieren'}).click();
-  await expect(consent).not.toBeVisible();
+  await expectStored(page,'Zorbel');
   // Ensure the consent and IndexedDB transaction are durable before reloading:
   // slower browsers may otherwise race the page teardown.
   await expect.poll(async()=>{
@@ -123,8 +124,7 @@ test('three unconfirmed pattern names offer on-demand batch review without inter
   await expect(dialog).toContainText('3 mögliche personenbezogene Begriffe');
   await dialog.getByRole('button',{name:'Alle übernehmen'}).click();
   await expect(dialog).not.toBeVisible();
-  const consent=page.getByRole('dialog',{name:'Ersetzungen dauerhaft merken?'});
-  if(await consent.isVisible())await consent.getByRole('button',{name:'Nur diesen Text'}).click();
+  await expect(page.getByRole('dialog',{name:'Ersetzungen dauerhaft merken?'})).not.toBeVisible();
   await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
   await expect(page.locator('.placeholder-token')).toHaveCount(3);
 });
@@ -172,9 +172,7 @@ test('touching an orange mark opens a bottom sheet with both decisions',async({b
 test('a learned hit offers permanent deletion while its current-text exclusion remains separate',async({page})=>{
   await page.locator('.cm-content').fill('Bitte Zorbel');
   await markLastWord(page,'Zorbel');
-  const consent=page.getByRole('dialog',{name:'Ersetzungen dauerhaft merken?'});
-  await consent.getByRole('button',{name:'Lokales Gedächtnis aktivieren'}).click();
-  await expect(consent).not.toBeVisible();
+  await expectStored(page,'Zorbel');
 
   await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
   await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
@@ -210,9 +208,7 @@ test('a learned hit offers permanent deletion while its current-text exclusion r
 test('permanent deletion directly from a green learned mark survives reload',async({page})=>{
   await page.locator('.cm-content').fill('Bitte Zorbel');
   await markLastWord(page,'Zorbel');
-  const consent=page.getByRole('dialog',{name:'Ersetzungen dauerhaft merken?'});
-  await consent.getByRole('button',{name:'Lokales Gedächtnis aktivieren'}).click();
-  await expect(consent).not.toBeVisible();
+  await expectStored(page,'Zorbel');
   await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
   await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await page.locator('.cm-content').fill('Zorbel meldete sich.');
@@ -230,9 +226,7 @@ test('permanent deletion directly from a green learned mark survives reload',asy
 test('deleting a derived surname from its menu removes the original stored full-name rule',async({page})=>{
   await page.locator('.cm-content').fill('Bitte Ulrich Xytronix');
   await markLastWord(page,'Ulrich Xytronix');
-  const consent=page.getByRole('dialog',{name:'Ersetzungen dauerhaft merken?'});
-  await consent.getByRole('button',{name:'Lokales Gedächtnis aktivieren'}).click();
-  await expect(consent).not.toBeVisible();
+  await expectStored(page,'Ulrich Xytronix');
 
   await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
   await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
@@ -255,14 +249,12 @@ test('session-only marks stay local even after permanent memory is enabled',asyn
   const editor=page.locator('.cm-content');
   await editor.fill('Bitte Zorbel');
   await markLastWord(page,'Zorbel',true);
-  const consent=page.getByRole('dialog',{name:'Ersetzungen dauerhaft merken?'});
-  await consent.getByRole('button',{name:'Lokales Gedächtnis aktivieren'}).click();
-  await expect(consent).not.toBeVisible();
+  await expectStored(page,'Zorbel');
   await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
   await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await editor.fill('Bitte Bexima');
   await markLastWord(page,'Bexima',false);
-  await expect(consent).not.toBeVisible();
+  await expect(page.getByRole('dialog',{name:'Ersetzungen dauerhaft merken?'})).not.toBeVisible();
   await expect(page.locator('.cm-anonymat-active')).toHaveText('Bexima');
   await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
   await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
@@ -292,4 +284,35 @@ test('an orange mark offers current counts and accepts its category in one actio
   await menu.getByRole('button',{name:'Alle Vorschläge dieser Kategorie übernehmen (3)'}).click();
   await expect(page.locator('.cm-anonymat-active')).toHaveCount(3);
   await expect(page.locator('.cm-anonymat-review')).toHaveCount(0);
+});
+
+
+test('bulk permanent learning saves every explicitly selected term without a second dialog',async({page})=>{
+  await page.locator('.cm-content').fill('Peter, Ulrich und Sabine.');
+  await expect(page.locator('.cm-anonymat-review')).toHaveCount(3);
+  await page.getByRole('button',{name:'Vorschläge prüfen (3)'}).click();
+  const dialog=page.getByRole('dialog',{name:'Vorschläge zur Pseudonymisierung'});
+  await dialog.getByRole('checkbox',{name:'Dauerhaft merken'}).check();
+  await dialog.getByRole('button',{name:'Alle übernehmen'}).click();
+  await expect(dialog).not.toBeVisible();
+  await expectStored(page,'Peter');
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  for(const name of ['Peter','Ulrich','Sabine'])
+    await expect(page.getByRole('button',{name:'Gelernten Begriff '+name+' löschen'})).toBeVisible();
+});
+
+test('a stale permanent-choice preference cannot enable disabled memory on startup',async({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('anonymat-learning-consent-v1','off');
+    localStorage.setItem('anonymat-remember-selection-v1','yes');
+  });
+  await page.reload();
+  await page.locator('.cm-content').fill('Bitte Zorbel');
+  await page.locator('.cm-content').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  for(let i=0;i<6;i++)await page.keyboard.press('Shift+ArrowLeft');
+  await expect(page.locator('.selection-popover').getByRole('checkbox',{name:'Dauerhaft merken'})).not.toBeChecked();
+  await page.locator('.selection-popover').getByRole('button',{name:'Name',exact:true}).click();
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  await expect(page.getByRole('checkbox',{name:/Manuelle Ersetzungen merken/})).not.toBeChecked();
 });
