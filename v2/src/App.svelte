@@ -3,6 +3,7 @@
   import { onMount, tick } from 'svelte';
   import { version as appVersion } from '../package.json';
   import { compareVersions, fetchRelease, isPrerelease, type ReleaseInfo } from './lib/release-check';
+  import { readAIInstructions, writeAIInstructions } from './lib/preferences';
   import {resolveNumericDateOrder} from './lib/date-locale';
   import { buildAIInstructions, instructionModes, clipboardText } from './lib/ai-instructions';
   import { browserLanguages, loadLanguagePreference, resolveLanguage, saveLanguagePreference, translate, translateDiagnostic, type LanguagePreference } from './lib/ui-i18n';
@@ -184,15 +185,27 @@
     try{return localStorage.getItem('anonymat-ai-instructions-v1')==='yes';}
     catch{return false;}
   }
-  // Load before the first render, independently of other storage settings.
   let includeAIInstructions = $state(loadAIInstructionsPreference());
+  let aiPreferenceReady=$state(false);
+  let aiPreferenceSaving=$state(false);
   let aiPreferenceStorageError=$state(false);
-  function changeAIInstructions(value:boolean):void{
-    includeAIInstructions=value;
+  async function initializeAIInstructions():Promise<void>{
     try{
-      localStorage.setItem('anonymat-ai-instructions-v1',value?'yes':'no');
-      aiPreferenceStorageError=localStorage.getItem('anonymat-ai-instructions-v1')!==(value?'yes':'no');
-    }catch{aiPreferenceStorageError=true;}
+      const value=await readAIInstructions();
+      if(value!==null)includeAIInstructions=value;
+      else if(includeAIInstructions)await writeAIInstructions(true);
+    }catch{/* Legacy localStorage fallback or default off. */}
+    finally{aiPreferenceReady=true;}
+  }
+  async function changeAIInstructions(value:boolean):Promise<void>{
+    if(!aiPreferenceReady||aiPreferenceSaving)return;
+    includeAIInstructions=value;
+    aiPreferenceSaving=true;
+    aiPreferenceStorageError=false;
+    try{localStorage.setItem('anonymat-ai-instructions-v1',value?'yes':'no');}catch{/* IndexedDB is authoritative */}
+    try{await writeAIInstructions(value);}
+    catch{aiPreferenceStorageError=true;}
+    finally{aiPreferenceSaving=false;}
   }
   let notice = $state('');
   let maskedCopyFeedback = $state<'idle'|'success'|'error'>('idle');
@@ -310,6 +323,7 @@
     finally{learningBusy=false;}
   }
   onMount(()=>{
+    void initializeAIInstructions();
     let pref:'unknown'|'on'|'off'='unknown';
     try{
       const value=localStorage.getItem('anonymat-learning-consent-v1');
@@ -1553,11 +1567,12 @@
       <section class="settings-section" aria-labelledby="settings-ai">
         <h3 id="settings-ai">{t("KI-Hinweis")}</h3>
         <label class="settings-toggle">
-          <input type="checkbox" checked={includeAIInstructions} onchange={event=>changeAIInstructions(event.currentTarget.checked)}/>
+          <input type="checkbox" checked={includeAIInstructions} disabled={!aiPreferenceReady||aiPreferenceSaving} onchange={event=>void changeAIInstructions(event.currentTarget.checked)}/>
           <span><strong>{t("Englische KI-Anweisung beim Kopieren voranstellen")}</strong><small>{t("Standardmäßig deaktiviert. Fügt dem kopierten Text eine englische Anweisung zum Umgang mit Pseudonymen und verschobenen Daten hinzu.")}</small></span>
         </label>
+        {#if aiPreferenceSaving}<p class="settings-note" role="status">{t("Wird gespeichert…")}</p>{/if}
         {#if aiPreferenceStorageError}
-          <p class="settings-note" role="status">{t("Diese Einstellung konnte nicht dauerhaft gespeichert werden. Sie gilt nur bis zum Neuladen.")}</p>
+          <p class="settings-note" role="status">{t("Diese Einstellung konnte nicht zuverlässig dauerhaft gespeichert werden. Sie bleibt im aktuellen Fenster aktiv.")}</p>
         {/if}
         {#if includeAIInstructions}
           <details class="settings-details">

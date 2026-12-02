@@ -37,3 +37,7 @@ Die Testkorpora sind ausschließlich synthetisch. Auch bestandene Tests garantie
 ## Lernen ohne zusätzlichen Dialog
 
 Die Wahl „Dauerhaft merken“ ist bei der Markierung sichtbar; der Originalbegriff und die Kategorie werden erst nach ausdrücklicher Übernahme im lokalen IndexedDB-Speicher abgelegt. Ohne Auswahl gelten Markierungen nur im aktuellen Text. Eine alte Auswahl darf bei deaktiviertem Gedächtnis keine Zustimmung ersetzen. Browser-Tests prüfen die erste Speicherung, die Sammelübernahme, Dokumentwechsel, Reload und Löschen. Keine Texte oder Zuordnungstabellen werden gespeichert.
+
+## Portabler Einstellungsspeicher
+
+Bei file:// kann localStorage trotz erfolgreichem Schreiben nach Reload leer sein (beobachtet in CI). Der KI-Hinweis-Schalter wird deshalb zusätzlich als boolescher Wert in der getrennten IndexedDB `anonymat-preferences` gespeichert; der erfolgreich geladene IndexedDB-Wert hat Vorrang. Der Test entfernt den localStorage-Wert absichtlich vor Reload und prüft auch deaktivierte Einstellungen gegen veraltete Legacy-Werte. Bei blockiertem Speicher bleibt die Einstellung im aktuellen Fenster verwendbar. Die Datenbank enthält keine Texte, Namen oder Zuordnungen. Andere lokale Einstellungen bleiben in diesem Schritt unverändert; Browser-/Workstation-übergreifende Persistenz ist nicht garantiert.

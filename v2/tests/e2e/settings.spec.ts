@@ -146,11 +146,12 @@ test('AI instructions are off by default, configurable only in settings and pers
   await expect(toggle).not.toBeChecked();
   await toggle.check();
   await expect(toggle).toBeChecked();
-  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('anonymat-ai-instructions-v1'))).toBe('yes');
+  await expect(toggle).toBeEnabled(); // waits for the committed IndexedDB write
+  await page.evaluate(()=>localStorage.removeItem('anonymat-ai-instructions-v1'));
   await settings.getByRole('button',{name:'Schließen',exact:true}).click();
   await page.reload();
-  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('anonymat-ai-instructions-v1'))).toBe('yes');
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  await expect(toggle).toBeEnabled(); // waits for the durable preference load
   await expect(toggle).toBeChecked();
   await settings.getByRole('button',{name:'Schließen',exact:true}).click();
   await page.locator('.cm-content').fill('Kontakt test@example.org');
@@ -161,6 +162,14 @@ test('AI instructions are off by default, configurable only in settings and pers
   expect(copied).toContain('Opaque identifiers');
   expect(copied).not.toContain('Calendar dates and month expressions in square brackets');
   expect(copied).toContain('Kontakt [EMAIL_001]');
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  await toggle.uncheck();
+  await expect(toggle).toBeEnabled();
+  await page.evaluate(()=>localStorage.setItem('anonymat-ai-instructions-v1','yes'));
+  await page.reload();
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).not.toBeChecked(); // durable off wins over stale legacy preference
 });
 test('standalone months and full dates are marked and restored from bracketed French output',async({page})=>{
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
@@ -227,6 +236,11 @@ test('number context controls change the integer limit and disable only automati
 
 test('AI hint works for the current page even if saving that preference is blocked',async({page})=>{
   await page.addInitScript(()=>{
+    const open=IDBFactory.prototype.open;
+    IDBFactory.prototype.open=function(name,version){
+      if(name==='anonymat-preferences')throw new Error('test blocked preference database');
+      return open.call(this,name,version);
+    };
     const setItem=Storage.prototype.setItem;
     Storage.prototype.setItem=function(key,value){
       if(key==='anonymat-ai-instructions-v1')throw new Error('test blocked preference');
@@ -239,6 +253,6 @@ test('AI hint works for the current page even if saving that preference is block
   const toggle=settings.getByRole('checkbox',{name:/Englische KI-Anweisung beim Kopieren voranstellen/});
   await toggle.check();
   await expect(toggle).toBeChecked();
-  await expect(settings).toContainText('Diese Einstellung konnte nicht dauerhaft gespeichert werden.');
+  await expect(settings).toContainText('Diese Einstellung konnte nicht zuverlässig dauerhaft gespeichert werden.');
   await expect(settings.getByText('KI-Anweisung anzeigen')).toBeVisible();
 });
