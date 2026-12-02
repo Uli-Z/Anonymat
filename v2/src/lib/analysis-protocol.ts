@@ -1,3 +1,4 @@
+import type {NumericDateOrder} from './date-locale';
 import type { Finding } from './detect';
 import type { ReviewedDocument } from './session';
 import type { MaskedResult, DateMaskOptions } from './replace';
@@ -12,7 +13,7 @@ export interface AnalysisRequest {
   learned?:LearnedRule[];
   ignoredPlaces:Finding[];
   ignoredTerms:string[];
-  numericOrder:'auto'|'DMY'|'MDY';
+  numericOrder:NumericDateOrder;
   cityLexiconEnabled:boolean;
   /** Optional automatic detection categories; manual marks remain explicit. */
   enabledKinds?:DetectionSettings;
@@ -23,7 +24,7 @@ import type { RestorationSpan } from './restoration-spans';
 export interface RestoreScreenRequest {
   type:'screen-restoration';id:number;text:string;
   restored:RestorationSpan[];issues:RestorationSpan[];
-  numericOrder:'auto'|'DMY'|'MDY';enabledKinds:DetectionSettings;learned?:LearnedRule[];
+  numericOrder:NumericDateOrder;enabledKinds:DetectionSettings;learned?:LearnedRule[];
 }
 export type WorkerRequest=AnalysisRequest|RestoreScreenRequest;
 export type AnalysisMessage =
