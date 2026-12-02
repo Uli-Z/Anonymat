@@ -170,6 +170,10 @@
   let bulkDeselectedIds = $state<string[]>([]);
   let reply = $state('');
   let includeAIInstructions = $state(false);
+  function changeAIInstructions(value:boolean):void{
+    includeAIInstructions=value;
+    try{localStorage.setItem('anonymat-ai-instructions-v1',value?'yes':'no');}catch{/* Session preference remains usable. */}
+  }
   let notice = $state('');
   let maskedCopyFeedback = $state<'idle'|'success'|'error'>('idle');
   let maskedCopyTimer: number | undefined;
@@ -284,6 +288,7 @@
       if(replacementPreference==='token'||replacementPreference==='synthetic')
         replacementDefault=replacementPreference;
       numericOrder=localStorage.getItem('anonymat-english-date-order-v1')==='locale-us'?'locale-us':'locale';
+      includeAIInstructions=localStorage.getItem('anonymat-ai-instructions-v1')==='yes';
       const detectionPreference=localStorage.getItem('anonymat-detection-v1');
       if(detectionPreference){
         const saved:unknown=JSON.parse(detectionPreference);
@@ -458,7 +463,7 @@
       ignoredTerms:$state.snapshot(ignoredTerms),numericOrder,
       cityLexiconEnabled:enabledKinds.CITY!==false,enabledKinds:$state.snapshot(enabledKinds),
       rules:$state.snapshot(replacementRules),
-      dateOptions:{dateShiftEnabled,offsetDays:dateOffset,numericOrder,defaultReplacementMode:replacementDefault,syntheticSeed}
+      dateOptions:{dateShiftEnabled,markShiftedDates:true,offsetDays:dateOffset,numericOrder,defaultReplacementMode:replacementDefault,syntheticSeed}
     };
     void analysisVersion;
     const ready=memoryReady;
@@ -1173,18 +1178,6 @@
         {/if}
       </div>
       <div class="result-notices">
-      {#if resultVisible && !isAnalyzing && !analysisError && source.trim()}
-        <label class="ai-copy-option">
-          <input type="checkbox" bind:checked={includeAIInstructions}/>
-          <span>{t("Englische KI-Anweisung beim Kopieren voranstellen")}</span>
-        </label>
-        {#if includeAIInstructions}
-          <details class="settings-details">
-            <summary>{t("KI-Anweisung anzeigen")}</summary>
-            <p lang="en">{AI_INSTRUCTIONS}</p>
-          </details>
-        {/if}
-      {/if}
       {#if resultVisible && pending.length}
         <div class="proposal-review-banner" role="status">
           <div class="proposal-review-copy">
@@ -1523,6 +1516,19 @@
           </select>
           <p>{t("Gilt für Personen, Vor- und Nachnamen, Straßen, Adressen und Orte. Andere Angaben bleiben Platzhalter. Einzelne Fundstellen können abweichend eingestellt werden.")}</p>
         </div>
+      </section>
+      <section class="settings-section" aria-labelledby="settings-ai">
+        <h3 id="settings-ai">{t("KI-Hinweis")}</h3>
+        <label class="settings-toggle">
+          <input type="checkbox" checked={includeAIInstructions} onchange={event=>changeAIInstructions(event.currentTarget.checked)}/>
+          <span><strong>{t("Englische KI-Anweisung beim Kopieren voranstellen")}</strong><small>{t("Standardmäßig deaktiviert. Fügt dem kopierten Text eine englische Anweisung zum Umgang mit Pseudonymen und verschobenen Daten hinzu.")}</small></span>
+        </label>
+        {#if includeAIInstructions}
+          <details class="settings-details">
+            <summary>{t("KI-Anweisung anzeigen")}</summary>
+            <p lang="en">{AI_INSTRUCTIONS}</p>
+          </details>
+        {/if}
       </section>
       <section class="settings-section" aria-labelledby="settings-dates">
         <h3 id="settings-dates">{t("Datumsangaben")}</h3>
