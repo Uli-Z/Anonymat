@@ -1,10 +1,10 @@
 import type { RestorationObserver } from './restoration-spans';
-import {dateMarkerSpan} from './date-markers';
+import {dateMarkerSpan,hasDateMarker} from './date-markers';
 /** Locale-independent calendar-day shifting. Never use local timestamps or Date.parse. */
 export type DateLanguage='de'|'en'|'fr'|'es'|'ru';
 import {resolveNumericDateOrder,usesLocalePolicy,type NumericDateOrder,type FixedDateOrder} from './date-locale';
 export type {NumericDateOrder} from './date-locale';
-export interface DateOptions{numericOrder?:NumericDateOrder;restoreDerivedDates?:boolean;shiftedIsos?:readonly string[]}
+export interface DateOptions{numericOrder?:NumericDateOrder;restoreDerivedDates?:boolean;requireDerivedMarkers?:boolean;shiftedIsos?:readonly string[]}
 interface ResolvedDateOptions extends DateOptions{resolvedOrder:FixedDateOrder;ledger?:ReadonlySet<string>;shortLedger?:ReadonlySet<string>}
 type Style='iso'|'numeric'|'day-first'|'month-first';
 export interface DateMatch{
@@ -269,18 +269,33 @@ export function restoreShiftedDates(
     return {text:source,warnings:[],changed:0};
   const scan=scanDates(source,{...options,shiftedIsos});
   const warnings=scan.issues.map(item=>'Datum "'+item.text+'": '+item.reason+'.');
+  const knownDates=new Set(shiftedIsos);
+  const shortDates=new Map<string,Set<string>>();
+  for(const iso of knownDates){
+    const key=iso.slice(2),group=shortDates.get(key)??new Set<string>();
+    group.add(iso);shortDates.set(key,group);
+  }
   let text='',pos=0,changed=0;
   for(const match of scan.matches){
     // A shifted two-digit year can cross the parser's 1950/2050 pivot.
     // Prefer a unique exact day/month/two-digit-year match from the ledger.
     const shortMatches=match.yearDigits===2
-      ? [...new Set(shiftedIsos.filter(iso=>iso.slice(2)===match.iso.slice(2)))]
+      ? [...(shortDates.get(match.iso.slice(2))??[])]
       : [];
     if(shortMatches.length>1){
       text+=source.slice(pos,match.start);
       observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+match.text.length,restored:false});
       text+=match.text;
       warnings.push('Datum "'+match.text+'": Mehrdeutiges zweistelliges Jahr.');
+      pos=match.end;
+      continue;
+    }
+    const known=shortMatches.length===1||knownDates.has(match.iso);
+    if(options.requireDerivedMarkers&&!known&&!hasDateMarker(source,match.start,match.end)){
+      text+=source.slice(pos,match.start);
+      observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+match.text.length,restored:false});
+      text+=match.text;
+      warnings.push('Unbekannte Datumsangabe ohne Markierung "'+match.text+'" bleibt unverändert.');
       pos=match.end;
       continue;
     }
