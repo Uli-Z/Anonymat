@@ -1,8 +1,10 @@
 import type { RestorationObserver } from './restoration-spans';
 /** Locale-independent calendar-day shifting. Never use local timestamps or Date.parse. */
 export type DateLanguage='de'|'en'|'fr'|'es'|'ru';
-export type NumericDateOrder='auto'|'DMY'|'MDY';
-export interface DateOptions{numericOrder?:NumericDateOrder;restoreDerivedDates?:boolean}
+import {resolveNumericDateOrder,usesLocalePolicy,type NumericDateOrder,type FixedDateOrder} from './date-locale';
+export type {NumericDateOrder} from './date-locale';
+export interface DateOptions{numericOrder?:NumericDateOrder;restoreDerivedDates?:boolean;shiftedIsos?:readonly string[]}
+interface ResolvedDateOptions extends DateOptions{resolvedOrder:FixedDateOrder;ledger?:ReadonlySet<string>;shortLedger?:ReadonlySet<string>}
 type Style='iso'|'numeric'|'day-first'|'month-first';
 export interface DateMatch{
   start:number;end:number;text:string;iso:string;language:DateLanguage;style:Style;
@@ -108,7 +110,7 @@ function issue(hit:RegExpMatchArray,reason:string):DateIssue{
   const start=hit.index??0;
   return {start,end:start+hit[0].length,text:hit[0],reason};
 }
-function parseCandidate(hit:RegExpMatchArray,style:typeof SCANNERS[number]['style'],options:DateOptions):DateMatch|DateIssue|null{
+function parseCandidate(hit:RegExpMatchArray,style:typeof SCANNERS[number]['style'],options:ResolvedDateOptions):DateMatch|DateIssue|null{
   const body=hit.groups?.body??'',weekday=hit.groups?.weekday;
   let iso:string|null=null,language:DateLanguage='de',format:Style='numeric';
   let separator:string|undefined,padDay=false,padMonth=false,dayDot=false,monthAbbreviated=false,monthDot=false;
@@ -126,7 +128,18 @@ function parseCandidate(hit:RegExpMatchArray,style:typeof SCANNERS[number]['styl
       const fullYear=yearDigits===2?(+year<50?2000:1900)+Number(year):Number(year);
       if(sep!==sep2)return issue(hit,'Gemischte Datumstrennzeichen');
       separator=sep;
-      let order:NumericDateOrder=sep==='.'?'DMY':options.numericOrder??'auto';
+      let order:FixedDateOrder=sep==='.'?'DMY':options.resolvedOrder;
+      if(sep!=='.' && usesLocalePolicy(options.numericOrder)){
+        const dmy=toIso(fullYear,+b,+a),mdy=toIso(fullYear,+a,+b);
+        const known=(candidate:string|null)=>candidate!==null && (yearDigits===2
+          ?options.shortLedger?.has(candidate.slice(2)):options.ledger?.has(candidate));
+        const knownDmy=known(dmy),knownMdy=known(mdy);
+        if(knownDmy&&knownMdy&&dmy!==mdy)return issue(hit,'Mehrdeutiges numerisches Datum');
+        if(knownDmy&&!knownMdy)order='DMY';
+        else if(knownMdy&&!knownDmy)order='MDY';
+        else if(dmy&&!mdy)order='DMY';
+        else if(mdy&&!dmy)order='MDY';
+      }
       if(order==='auto'){
         if(+a>12&&+b<=12)order='DMY';
         else if(+b>12&&+a<=12)order='MDY';
@@ -170,9 +183,12 @@ function parseCandidate(hit:RegExpMatchArray,style:typeof SCANNERS[number]['styl
     style:format,separator,padDay,padMonth,dayDot,monthAbbreviated,monthDot,yearDigits,weekday,weekdayPrefix,yearSuffix};
 }
 export function scanDates(source:string,options:DateOptions={}):DateScan{
+  const resolved:ResolvedDateOptions={...options,resolvedOrder:resolveNumericDateOrder(options.numericOrder,source),
+    ledger:options.shiftedIsos?new Set(options.shiftedIsos):undefined,
+    shortLedger:options.shiftedIsos?new Set(options.shiftedIsos.map(iso=>iso.slice(2))):undefined};
   const proposals:(DateMatch|DateIssue)[]=[];
   for(const scanner of SCANNERS)for(const hit of source.matchAll(scanner.re)){
-    const parsed=parseCandidate(hit,scanner.style,options);if(parsed)proposals.push(parsed);
+    const parsed=parseCandidate(hit,scanner.style,resolved);if(parsed)proposals.push(parsed);
   }
   proposals.sort((a,b)=>a.start-b.start||(b.end-b.start)-(a.end-a.start));
   const matches:DateMatch[]=[],issues:DateIssue[]=[];let next=0;
@@ -250,7 +266,7 @@ export function restoreShiftedDates(
   if((!shiftedIsos.length&&!options.restoreDerivedDates)||
     !Number.isSafeInteger(offset)||offset===0||Math.abs(offset)>3650)
     return {text:source,warnings:[],changed:0};
-  const scan=scanDates(source,options);
+  const scan=scanDates(source,{...options,shiftedIsos});
   const warnings=scan.issues.map(item=>'Datum "'+item.text+'": '+item.reason+'.');
   let text='',pos=0,changed=0;
   for(const match of scan.matches){
