@@ -1,3 +1,4 @@
+import { isClinicalOrdinaryWord } from './clinical-context';
 import streetNames from '../data/street-names.json';
 
 export interface StreetHit {start:number;end:number;text:string;hasNumber:boolean}
@@ -43,6 +44,7 @@ export function scanStreetLexicon(text:string,names?:readonly string[]):StreetHi
       const contextual=locationHint.test(before);
       const explicit=explicitAddressHint.test(before);
       if(!hasNumber&&!contextual)continue;
+      if(isClinicalOrdinaryWord(street)&&!explicit)continue;
       // The street dictionary can contain common nouns (e.g. Krankenhaus).
       // "im Krankenhaus" is not evidence for a road named Krankenhaus.
       // Permit generic single-word names only with an explicit address label.
