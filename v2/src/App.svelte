@@ -6,18 +6,20 @@
   import MarkedEditor from './components/MarkedEditor.svelte';
   import { KIND_LABELS, sameTerm, overlaps as spansOverlap, type Finding, type Kind, type DetectionSettings } from './lib/detect-types';
   import type { ReviewedDocument, TermGroup } from './lib/session';
-  import type { AnalysisMessage, AnalysisRequest } from './lib/analysis-protocol';
+  import type { AnalysisMessage, AnalysisRequest, RestoreScreenRequest } from './lib/analysis-protocol';
   import ScanWorker from './workers/analysis.worker?worker&inline';
   import { remapFindings } from './lib/marks';
-  import { restoreText, splitForPreview, type MaskedResult } from './lib/replace';
+  import { splitForPreview, type MaskedResult } from './lib/replace';
+  import { restoreForReview } from './lib/restore-for-review';
+  import type { RestorationSpan } from './lib/restoration-spans';
   import { splitFullName } from './lib/overrides';
   import { normalizedKey, makeRule, loadLearnedRules, saveLearnedRules, deleteLearnedRule, clearLearnedRules, type LearnedRule } from './lib/learned-rules';
   import { replacementKey, validateCustomToken, type ReplacementRule } from './lib/replacement-strategies';
   import { supportsSynthetic } from './lib/synthetic';
   import { findingsWithinSelection, applyFindingsBatch } from './lib/selection-batch';
-  import { randomDateOffset, restoreShiftedDates, parseDate, calendarDayDifference, type NumericDateOrder } from './lib/dates';
+  import { randomDateOffset, parseDate, calendarDayDifference, type NumericDateOrder } from './lib/dates';
   import type { MappingEntry } from './lib/replace';
-  import { parsePartialDate, partialOriginalIso, nearestPartialDateOffset, restoreShiftedPartialDates, type ShiftedPartial } from './lib/partial-dates';
+  import { parsePartialDate, partialOriginalIso, nearestPartialDateOffset, type ShiftedPartial } from './lib/partial-dates';
 
   let languagePreference = $state<LanguagePreference>(loadLanguagePreference());
   let language = $derived(resolveLanguage(languagePreference, browserLanguages()));
@@ -404,17 +406,51 @@
   }
   let hasDateOverride = $derived(Object.values(replacementRules).some(rule=>rule.mode==='shift-date'));
   let preview = $derived(splitForPreview(prepared.text,prepared.reviewSpans,prepared.replacementSpans));
-  let inversePartial = $derived(restoreShiftedPartialDates(
-    reply, exportSnapshot?.partialDates ?? prepared.partialDates,
-    {numericOrder:replyNumericOrder,offsetDays:exportSnapshot?.offset ?? dateOffset,
-      shiftedFullDates:exportSnapshot?.shiftedDates ?? prepared.dates.map(date=>date.shiftedIso)}
+  let restored = $derived(restoreForReview(
+    reply,exportSnapshot?.mapping ?? prepared.mapping,
+    exportSnapshot?.shiftedDates ?? prepared.dates.map(date=>date.shiftedIso),
+    exportSnapshot?.partialDates ?? prepared.partialDates,
+    exportSnapshot?.offset ?? dateOffset,replyNumericOrder
   ));
-  let inverseDates = $derived(restoreShiftedDates(
-    inversePartial.text,exportSnapshot?.shiftedDates ?? prepared.dates.map(date=>date.shiftedIso),
-    exportSnapshot?.offset ?? dateOffset,
-    {numericOrder:replyNumericOrder,restoreDerivedDates:(exportSnapshot?.partialDates ?? prepared.partialDates).length>0}
-  ));
-  let restored = $derived(restoreText(inverseDates.text,exportSnapshot?.mapping ?? prepared.mapping));
+  let restoreReviewSpans=$state<RestorationSpan[]>([]);
+  let restoreReviewStatus=$state<'idle'|'checking'|'done'|'error'>('idle');
+  let restorePreview=$derived(splitForPreview(restored.text,restoreReviewSpans,[]));
+  let restoreReviewJob=0;
+  // A separate short-lived worker keeps a large response from delaying source edits.
+  // Cleanup invalidates old results and terminates the worker on edits/reset.
+  $effect(()=>{
+    const request:RestoreScreenRequest={
+      type:'screen-restoration',id:++restoreReviewJob,text:restored.text,
+      restored:$state.snapshot(restored.restoredSpans),issues:$state.snapshot(restored.issueSpans),
+      numericOrder:replyNumericOrder,enabledKinds:$state.snapshot(enabledKinds),
+      learned:consentState==='on'?$state.snapshot(learnedRules):[]
+    };
+    restoreReviewSpans=request.issues;
+    if(!request.text.trim()){restoreReviewStatus='idle';return;}
+    restoreReviewStatus='checking';
+    let worker:Worker|undefined;
+    let cancelled=false;
+    const timer=window.setTimeout(()=>{
+      try{
+        worker=new ScanWorker();
+        worker.onmessage=(event:MessageEvent<AnalysisMessage>)=>{
+          const message=event.data;
+          if(cancelled || message.type==='ready' || message.id!==request.id)return;
+          if(message.type==='screen-result'){
+            restoreReviewSpans=message.spans;
+            restoreReviewStatus='done';
+            worker?.terminate();
+          }else if(message.type==='error'){
+            restoreReviewStatus='error';
+            worker?.terminate();
+          }
+        };
+        worker.onerror=()=>{if(!cancelled)restoreReviewStatus='error';worker?.terminate();};
+        worker.postMessage(request);
+      }catch{restoreReviewStatus='error';worker?.terminate();}
+    },500);
+    return ()=>{cancelled=true;window.clearTimeout(timer);worker?.terminate();};
+  });
   let selectedHit = $derived(findings.find(hit => hit.id === menu?.id));
   let learnedByKey = $derived(new Map(learnedRules.map(rule=>[rule.key,rule])));
   let selectedLearnedRule = $derived(selectedHit
@@ -1036,9 +1072,20 @@
           <div><h3 id="restored-title">{t("Wiederhergestellter Text")}</h3></div>
           <button class="secondary-button" type="button" disabled={!reply.trim()} onclick={() => copy(restored.text, 'Wiederhergestellter Text')}>⧉ {t('Kopieren')}</button>
         </div>
-        <div class="restore-preview">{#if reply.trim()}{restored.text}{:else}<span class="preview-empty">{t("Die Rückübersetzung wird hier angezeigt.")}</span>{/if}</div>
-        {#if reply.trim() && (inverseDates.warnings.length || inversePartial.warnings.length)}
-          <div class="inline-warning">{[...inversePartial.warnings,...inverseDates.warnings].map(message=>translateDiagnostic(language,message)).join(' ')}</div>
+        <div class="restore-preview">{#if reply.trim()}{#each restorePreview as part}{#if part.review}<mark class="restore-review-mark" title={t("Möglicherweise nicht wiederhergestellte oder neue Angabe")}>{part.value}</mark>{:else}{part.value}{/if}{/each}{:else}<span class="preview-empty">{t("Die Rückübersetzung wird hier angezeigt.")}</span>{/if}</div>
+        {#if reply.trim()}
+          {#if restoreReviewStatus==='checking'}
+            <p class="settings-note" role="status">{t("Rückübersetzung wird geprüft…")}</p>
+          {:else if restoreReviewStatus==='error'}
+            <div class="inline-warning" role="alert">{t("Prüfung der Rückübersetzung fehlgeschlagen. Bitte Text manuell prüfen.")}</div>
+          {:else if restoreReviewStatus==='done' && restoreReviewSpans.length}
+            <div class="inline-warning" role="status">{restoreReviewSpans.length} {t("markierte Stellen sind möglicherweise neu oder nicht wiederhergestellt. Bitte prüfen.")}</div>
+          {:else if restoreReviewStatus==='done'}
+            <p class="settings-note" role="status">{t("Keine weiteren Auffälligkeiten erkannt. Bitte den Text trotzdem prüfen.")}</p>
+          {/if}
+        {/if}
+        {#if reply.trim() && restored.warnings.length}
+          <div class="inline-warning">{restored.warnings.map(message=>translateDiagnostic(language,message)).join(' ')}</div>
         {/if}
         {#if reply.trim() && restored.unknown.length}
           <div class="inline-warning" role="alert">
