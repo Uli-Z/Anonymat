@@ -112,10 +112,14 @@ test('old stored suggestions become active rules without repeated confirmation',
   await expect(page.locator('.placeholder-token')).toHaveCount(3);
 });
 
-test('three unconfirmed pattern names cause one batch review with accept-all',async({page})=>{
+test('three unconfirmed pattern names offer on-demand batch review without interrupting editing',async({page})=>{
   await page.locator('.cm-content').fill('Peter, Ulrich und Sabine.');
   const dialog=page.getByRole('dialog',{name:'Vorschläge zur Pseudonymisierung'});
-  await expect(dialog).toBeVisible({timeout:10000});
+  await expect(page.getByRole('button',{name:'Vorschläge prüfen (3)'})).toBeVisible();
+  await page.waitForTimeout(1200); // exceeds the removed automatic popup delay
+  await expect(dialog).not.toBeVisible();
+  await page.getByRole('button',{name:'Vorschläge prüfen (3)'}).click();
+  await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('3 mögliche personenbezogene Begriffe');
   await dialog.getByRole('button',{name:'Alle übernehmen'}).click();
   await expect(dialog).not.toBeVisible();
@@ -273,4 +277,19 @@ test('session-only marks stay local even after permanent memory is enabled',asyn
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   await expect(page.getByRole('button',{name:'Gelernten Begriff Zorbel löschen'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Gelernten Begriff Bexima löschen'})).toHaveCount(0);
+});
+
+
+test('an orange mark offers current counts and accepts its category in one action',async({page})=>{
+  const editor=page.locator('.cm-content');
+  await editor.fill('Peter und Ulrich.');
+  await expect(page.locator('.cm-anonymat-review')).toHaveCount(2);
+  await editor.fill('Peter, Ulrich und Sabine.');
+  await expect(page.locator('.cm-anonymat-review')).toHaveCount(3);
+  await page.locator('.cm-anonymat-review').first().click();
+  const menu=page.getByRole('dialog',{name:'Markierung bearbeiten'});
+  await expect(menu.getByRole('button',{name:'Alle offenen Vorschläge übernehmen (3)'})).toBeVisible();
+  await menu.getByRole('button',{name:'Alle Vorschläge dieser Kategorie übernehmen (3)'}).click();
+  await expect(page.locator('.cm-anonymat-active')).toHaveCount(3);
+  await expect(page.locator('.cm-anonymat-review')).toHaveCount(0);
 });

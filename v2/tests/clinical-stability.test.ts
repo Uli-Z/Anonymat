@@ -20,6 +20,12 @@ describe('stability: clinical text without real personal data',()=>{
     expect(scanNumbers(source).map(hit=>hit.text)).toEqual(['74']);
     expect(detectPII(source,'auto',true,true).filter(hit=>hit.kind==='NUMBER').map(hit=>hit.text)).toEqual(['74']);
   });
+  it('protects additional laboratory units, multilingual labels and unlabelled blood pressure',()=>{
+    const source='CRP 423 mg/L; 150mg/l; 13,2 G/l; 220 G/L; 35 U/l; 45 µg/L; 120/80 mmHg; sodium 128; glycémie 120; creatinina 2,3; 74 Euro.';
+    expect(scanNumbers(source).map(hit=>hit.text)).toEqual(['74']);
+    expect(detectPII(source,'auto',true,true).filter(hit=>hit.kind==='NUMBER').map(hit=>hit.text)).toEqual(['74']);
+    expect(scanNumbers('74 kg; 50 Euro; 13,5 mg; 37 Prozent.').map(hit=>hit.text)).toEqual(['74','50','13,5','37']);
+  });
   it('recognizes a homonymous location after a hospital name prefix',()=>{
     for(const city of ['Bremen','Essen']){
       const source='Klinikum '+city+' Ost';

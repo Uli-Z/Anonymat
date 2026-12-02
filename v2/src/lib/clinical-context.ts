@@ -9,8 +9,8 @@ export function isClinicalAbbreviation(value:string):boolean{
 // containing a medical syllable or a street suffix.
 const ordinaryClinicalWords=new Set('beatmungsentwöhnungsversuch beatmungsentwöhnung beatmungsversuch atemweg atemwege zugangsweg transportweg infusionsweg applikationsweg bewegung stuhlgang'.split(' '));
 export const isClinicalOrdinaryWord=(value:string):boolean=>ordinaryClinicalWords.has(value.normalize('NFC').toLocaleLowerCase('de'));
-const measurementLabel=/(?:^|[^\p{L}\p{N}])(?:Hb|Hämoglobin|Hkt|Hämatokrit|Leukozyten|Thrombozyten|CRP|PCT|Natrium|Kalium|Calcium|Magnesium|Phosphat|Na|K|Ca|Mg|Kreatinin|Creatinin|Harnstoff|Bilirubin|Laktat|Lactat|Glukose|Glucose|Blutzucker|BZ|INR|Quick|a?PTT|TSH|GOT|GPT|AST|ALT|GGT|LDH|CK|Troponin|BNP|NT-proBNP|eGFR|GFR|pH|pCO2|pO2|PaCO2|PaO2|SpO2|SaO2|FiO2|PEEP|Blutdruck|BD|RR|MAP|Puls|Herzfrequenz|Atemfrequenz|Temperatur)\s*(?:[:=]\s*|(?:liegt bei|beträgt|von|bei)\s+)?$/iu;
-const labUnit=/^\s*(?:[µμu]mol\/[lL]|mmol\/[lL]|mol\/[lL]|mg\/d[lL]|g\/d[lL]|ng\/m[lL]|pg\/m[lL]|U\/[lL]|IE\/[lL]|mmHg|kPa|\/[µμu][lL]|°C)(?![\p{L}\p{N}])/u;
+const measurementLabel=/(?:^|[^\p{L}\p{N}])(?:Hb|Hämoglobin|Hkt|Hämatokrit|Leukozyten|Thrombozyten|CRP|PCT|Natrium|Kalium|Calcium|Magnesium|Phosphat|Na|K|Ca|Mg|Kreatinin|Creatinin|Harnstoff|Bilirubin|Laktat|Lactat|Glukose|Glucose|Blutzucker|BZ|INR|Quick|a?PTT|TSH|GOT|GPT|AST|ALT|GGT|LDH|CK|Troponin|BNP|NT-proBNP|eGFR|GFR|pH|pCO2|pO2|PaCO2|PaO2|SpO2|SaO2|FiO2|PEEP|Blutdruck|BD|RR|MAP|Puls|Herzfrequenz|Atemfrequenz|Temperatur|hemoglobin|haemoglobin|hematocrit|haematocrit|platelets|leukocytes|leucocytes|white blood cells|sodium|potassium|creatinine|urea|lactate|blood glucose|blood pressure|heart rate|respiratory rate|temperature|hémoglobine|plaquettes|leucocytes|créatinine|glycémie|pression artérielle|hemoglobina|plaquetas|leucocitos|sodio|potasio|creatinina|glucemia|presión arterial)\s*(?:[:=]\s*|(?:liegt bei|beträgt|von|bei|is|was|at|of|de)\s+)?$/iu;
+const labUnit=/^[ \t]*(?:(?:[µμu]mol|mmol|mol|mg|g|[µμu]g|ng|pg|U|IU|IE|kU|mU|G|T)[ \t]*\/[ \t]*(?:[dDmMµμu]?[lL])|mmHg|kPa|\/[µμu][lL]|°[CF])(?![\p{L}\p{N}])/u;
 export function isClinicalMeasurement(source:string,start:number,end:number):boolean{
   const before=source.slice(Math.max(0,start-80),start);
   const after=source.slice(end,end+40);
@@ -18,5 +18,7 @@ export function isClinicalMeasurement(source:string,start:number,end:number):boo
   // Both components of a labelled blood pressure or lab ratio.
   const numerator=/\d+(?:[,.]\d+)?\s*\/\s*$/u.exec(before);
   if(numerator && measurementLabel.test(before.slice(0,numerator.index)))return true;
+  // The numerator of an unlabelled blood pressure inherits the unit of the denominator.
+  if(/^[ \t]*\/[ \t]*\d+(?:[,.]\d+)?[ \t]*(?:mmHg|kPa)(?![\p{L}\p{N}])/u.test(after))return true;
   return false;
 }

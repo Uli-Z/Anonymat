@@ -185,6 +185,8 @@ const ENGLISH:Readonly<Record<string,string>>={
   "Später": "Later",
   "Einzeln prüfen": "Review individually",
   "Alle übernehmen": "Accept all",
+  "Alle offenen Vorschläge übernehmen": "Accept all pending suggestions",
+  "Alle Vorschläge dieser Kategorie übernehmen": "Accept all suggestions in this category",
   "Ersetzungen dauerhaft merken?": "Remember replacements for future texts?",
   "Anonymat kann manuell bestätigte Begriffe samt Kategorie in diesem Browser speichern. In zukünftigen Texten werden diese Begriffe dann automatisch pseudonymisiert, ohne erneut nachzufragen.": "Anonymat can store manually confirmed terms and their categories in this browser. They will then be automatically pseudonymized in future texts.",
   "Auch Namen und andere personenbezogene Angaben werden dabei im Klartext im Browserprofil gespeichert. Vollständige Texte und Platzhalter-Zuordnungen werden nicht gespeichert. In den Einstellungen kannst du die Regeln einzeln oder vollständig löschen.": "Names and other personal information will be stored unencrypted in your browser profile. Full texts and placeholder mappings are not stored. You can delete rules individually or all at once in Settings.",

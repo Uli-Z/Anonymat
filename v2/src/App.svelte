@@ -113,8 +113,6 @@
       persistenceStatus=await navigator.storage.persist()?'granted':'not-granted';
     }catch{persistenceStatus='unavailable';}
   }
-  let reviewPromptHandled = false;
-  let reviewPromptTimer: number | undefined;
   let markedEditor = $state<MarkedEditor | undefined>(undefined);
   let findingsDialog: HTMLDialogElement | undefined;
   let resultVisible = $state(false);
@@ -321,7 +319,6 @@
     if(!firstRunAccepted)firstRunDialog?.showModal();
     return ()=>{
       ++memoryLoadGeneration;
-      window.clearTimeout(reviewPromptTimer);
       window.clearTimeout(maskedCopyTimer);
     };
   });
@@ -371,27 +368,15 @@
     if(!window.confirm(t("Alle dauerhaft gelernten Begriffe aus diesem Browser löschen?")))return;
     try{await clearLearnedRules();learnedRules=[];pendingLearning=[];}catch{memoryFailure();}
   }
-  function scheduleReviewPrompt(jobId:number,document:ReviewedDocument):void{
-    window.clearTimeout(reviewPromptTimer);
-    if(reviewPromptHandled)return;
-    const count=new Set(document.pending.map(hit=>hit.kind+':'+normalizedKey(hit.text))).size;
-    if(count<=2)return;
-    // Do not interrupt typing while CodeMirror is still receiving input.
-    reviewPromptTimer=window.setTimeout(()=>{
-      if(reviewPromptHandled||isAnalyzing||latestJob!==jobId||!source.trim())return;
-      if(consentDialog?.open||settingsDialog?.open||findingsDialog?.open||aboutDialog?.open||faqDialog?.open||resetDialog?.open)return;
-      reviewPromptHandled=true;
-      reviewDialog?.showModal();
-    },900);
-  }
-  function acceptAllSuggestions():void{
+  function acceptAllSuggestions(kind?:Kind):void{
     reviewDialog?.close();
-    reviewPromptHandled=true;
+    menu=null;
+    quickAction=null;
     const candidates:Finding[]=[];
     const terms=new Set<string>();
     for(const group of pendingGroups){
-      const hit=findings.find(item=>item.kind===group.kind && sameTerm(item.text,group.text)
-        && item.confidence==='review' && !ignoredPlaces.some(place=>spansOverlap(place,item)));
+      if(kind && group.kind!==kind)continue;
+      const hit=pending.find(item=>item.kind===group.kind && sameTerm(item.text,group.text));
       if(!hit)continue;
       candidates.push({
         id:'manual-'+(++manualCounter),kind:hit.kind,text:hit.text,
@@ -406,7 +391,6 @@
     notice=candidates.length+' '+t(candidates.length===1?'Vorschlag übernommen. Bitte den pseudonymisierten Text prüfen.':'Vorschläge übernommen. Bitte den pseudonymisierten Text prüfen.');
   }
   function reviewIndividually():void{
-    reviewPromptHandled=true;
     reviewDialog?.close();
     findingsDialog?.showModal();
   }
@@ -434,7 +418,6 @@
         analysisProgress=100;
         analysisStatus=t("Analyse abgeschlossen");
         workerBusy=false;
-        scheduleReviewPrompt(data.id,data.reviewed);
       }else if(data.type==='error'){
         analysisError=t("Die Analyse ist fehlgeschlagen: ")+data.message;
         analysisStatus=t("Analyse fehlgeschlagen");
@@ -475,7 +458,6 @@
     // Never reveal an earlier preview after source, rules or settings have changed.
     resultVisible=false;
     if(!source.trim()){
-      window.clearTimeout(reviewPromptTimer);
       reviewed={findings:[],active:[],pending:[],groups:[]};
       prepared={text:'',mapping:[],dates:[],partialDates:[],warnings:[],reviewSpans:[],replacementSpans:[]};
       isAnalyzing=false;
@@ -611,7 +593,6 @@
     selectionReplacementMode = 'default';
     bulkDeselectedIds = [];
     notice = '';
-    if(!next.trim())reviewPromptHandled=false;
   }
 
   function popoverPosition(anchor: {left:number;top:number;bottom:number}, width:number, height:number): {x:number;y:number} {
@@ -629,7 +610,7 @@
   function onSelect(from: number, to: number, position?: {x: number; y: number; top: number}): void {
     if(from!==selectedRange.from || to!==selectedRange.to)bulkDeselectedIds=[];
     selectedRange = {from, to};
-    const bulk = findingsWithinSelection(findings,from,to).length>=2;
+    const bulk = findingsWithinSelection(findings,from,to).length>=1;
     quickAction = to > from && position
       ? popoverPosition({left:position.x, top:position.top, bottom:position.y}, bulk?392:322, bulk?440:250)
       : null;
@@ -639,7 +620,7 @@
     if (quickAction) {
       const anchor = markedEditor?.selectionAnchor();
       quickAction = anchor
-        ? popoverPosition({left:anchor.x, top:anchor.top, bottom:anchor.y}, selectionHits.length>=2?392:322, selectionHits.length>=2?440:250)
+        ? popoverPosition({left:anchor.x, top:anchor.top, bottom:anchor.y}, selectionHits.length>=1?392:322, selectionHits.length>=1?440:250)
         : null;
     }
     if (menu) {
@@ -909,8 +890,6 @@
     findingsDialog?.close();
     reviewDialog?.close();
     faqDialog?.close();
-    window.clearTimeout(reviewPromptTimer);
-    reviewPromptHandled=false;
     copyWarningAcceptedJob=-1;
     editingReplacement = null;
     replacementError = '';
@@ -1386,7 +1365,7 @@
     <div class="review-actions">
       <button type="button" class="secondary-button" onclick={() => reviewDialog?.close()}>{t("Später")}</button>
       <button type="button" class="secondary-button" onclick={reviewIndividually}>{t("Einzeln prüfen")}</button>
-      <button type="button" class="primary-button" onclick={acceptAllSuggestions}>{t("Alle übernehmen")}</button>
+      <button type="button" class="primary-button" onclick={()=>acceptAllSuggestions()}>{t("Alle übernehmen")}</button>
     </div>
   </dialog>
 
@@ -1646,14 +1625,14 @@
   </dialog>
 
   {#if quickAction && selectedRange.to > selectedRange.from && !menu}
-    <div class={'selection-popover'+(selectionHits.length>=2?' selection-popover--bulk':'')} style={'left:' + quickAction.x + 'px;top:' + quickAction.y + 'px'}
+    <div class={'selection-popover'+(selectionHits.length>=1?' selection-popover--bulk':'')} style={'left:' + quickAction.x + 'px;top:' + quickAction.y + 'px'}
       onpointerdown={(event) => { if (!(event.target instanceof Element && event.target.closest('select,input,label'))) event.preventDefault(); }}
       role="dialog" tabindex="-1" aria-label={t("Textauswahl pseudonymisieren")}>
       <div class="selection-popover-heading">
-        <strong>{selectionHits.length>=2 ? selectionHits.length+' '+t("Fundstellen in Auswahl") : t("Auswahl pseudonymisieren")}</strong>
+        <strong>{selectionHits.length>=1 ? selectionHits.length+' '+t("Fundstellen in Auswahl") : t("Auswahl pseudonymisieren")}</strong>
         <button class="popover-close" type="button" aria-label={t("Auswahlmenü schließen")} onclick={() => quickAction = null}>×</button>
       </div>
-      {#if selectionHits.length>=2}
+      {#if selectionHits.length>=1}
         <div class="selection-bulk-list" aria-label={t("Fundstellen im markierten Bereich")}>
           {#each selectionHits as hit (hit.id)}
             <label class="selection-bulk-item">
@@ -1736,6 +1715,12 @@
         {#if !isActive(selectedHit)}
           <p class="hit-status hit-status-review">{t("Vorschlag – noch nicht pseudonymisiert")}</p>
           <button type="button" onclick={() => restoreOne(selectedHit!)}>{t("Vorschlag übernehmen")}</button>
+          {#if pendingGroups.length>1}
+            <button type="button" onclick={()=>acceptAllSuggestions()}>{t("Alle offenen Vorschläge übernehmen")} ({pendingGroups.length})</button>
+          {/if}
+          {#if pendingGroups.filter(group=>group.kind===selectedHit?.kind).length>1}
+            <button type="button" onclick={()=>acceptAllSuggestions(selectedHit!.kind)}>{t("Alle Vorschläge dieser Kategorie übernehmen")} ({pendingGroups.filter(group=>group.kind===selectedHit?.kind).length})</button>
+          {/if}
           <button type="button" onclick={() => ignoreEverywhere(selectedHit!)}>{t("Vorschlag verwerfen")}</button>
         {:else}
           <p class="hit-status hit-status-active">{t("Wird pseudonymisiert")}</p>

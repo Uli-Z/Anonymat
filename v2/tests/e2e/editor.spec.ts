@@ -391,3 +391,21 @@ test('restoration screen highlights unresolved placeholders and new data, not re
   await expect(page.getByText('Keine weiteren Auffälligkeiten erkannt. Bitte den Text trotzdem prüfen.')).toBeVisible();
   await expect(preview.locator('.restore-review-mark')).toHaveCount(0);
 });
+
+
+test('selection with one existing finding offers exclusion without marking surrounding text',async({page})=>{
+  const editor=page.locator('.cm-content');
+  await editor.fill('Kontakt: anna@example.org.');
+  await expect(page.locator('.cm-anonymat-active')).toHaveCount(1);
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.up('Shift');
+  const popover=page.getByRole('dialog',{name:'Textauswahl pseudonymisieren'});
+  await expect(popover.locator('.selection-bulk-item')).toHaveCount(1);
+  await popover.getByRole('button',{name:/Ausgewählte nicht ersetzen/}).click();
+  await expect(page.locator('.cm-anonymat-active')).toHaveCount(0);
+  await reveal(page);
+  await expect(page.locator('.preview')).toContainText('Kontakt: anna@example.org.');
+});
