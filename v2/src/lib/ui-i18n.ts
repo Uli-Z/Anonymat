@@ -374,6 +374,8 @@ export function translateDiagnostic(language:Language,message:string):string{
   if(text!==message)return text;
   const patterns:[RegExp,string][]=[
     [/^Datum "([^"]+)": (.*?) – bitte manuell prüfen\.$/, 'Date "$1": $2 – please review manually.'],
+    [/^Monatsangabe "([^"]+)" konnte nicht eindeutig pseudonymisiert werden; stattdessen als Token ersetzt\.$/, 'Month expression "$1" could not be pseudonymized unambiguously and was replaced with a token.'],
+    [/^Mehrdeutige verschobene Monatsangabe "([^"]+)" bitte manuell prüfen\.$/, 'Ambiguous shifted month expression "$1": please review manually.'],
     [/^Unvollständiges Datum "([^"]+)" mit Wochentag wird nicht verschoben; bitte als Token prüfen\.$/, 'Incomplete date "$1" with weekday was not shifted; review as a token.'],
     [/^"([^"]+)" enthält keinen bestimmten Kalendertag und wird als Token ersetzt\.$/, '"$1" has no specific calendar day and was replaced with a token.'],
     [/^Datum "([^"]+)" konnte nicht sicher verschoben werden; stattdessen als Token ersetzt\.$/, 'Date "$1" could not be safely shifted and was replaced with a token.'],
