@@ -71,15 +71,15 @@ describe('partial date recognition and safety',()=>{
     expect(us.month).toBe(4);
     expect(us.day).toBe(15);
   });
-  it('automatically shifts yearless day/month dates while tokenising month/year expressions',()=>{
+  it('automatically shifts yearless day/month dates and month/year periods',()=>{
     const source='Am 10. März; im April 2026; am 10.03.; 10.03.2026.';
     const found=detectPII(source);
     expect(found.filter(hit=>hit.kind==='DATE')).toHaveLength(4);
     const masked=maskText(source,found,{}, {dateShiftEnabled:true,offsetDays:30});
-    expect(masked.text).toBe('Am 9. April; im [DATE_001]; am 9.04.; 09.04.2026.');
-    expect(masked.partialDates).toHaveLength(2);
+    expect(masked.text).toBe('Am 9. April; im Mai 2026; am 9.04.; 09.04.2026.');
+    expect(masked.partialDates).toHaveLength(3);
     expect(masked.dates).toHaveLength(1);
-    expect(masked.mapping).toHaveLength(1);
+    expect(masked.mapping).toHaveLength(0);
     const partial=restoreShiftedPartialDates(masked.text,masked.partialDates);
     const full=restoreShiftedDates(partial.text,masked.dates.map(date=>date.shiftedIso),30);
     expect(restoreText(full.text,masked.mapping).text).toBe(source);
@@ -168,15 +168,16 @@ describe('partial date recognition and safety',()=>{
     expect(result.warnings.some(w=>w.includes('Wochentag'))).toBe(true);
     expect(restoreText(result.text,result.mapping).text).toBe(source);
   });
-  it('does not infer a month-year day or shift such periods even with a reference year',()=>{
+  it('shifts month periods without displaying an invented calendar day',()=>{
     const source='März 2026, 03/2026, im März';
     const masked=maskText(source,detectPII(source),{}, {
       dateShiftEnabled:true,offsetDays:30
     });
     expect(masked.dates).toHaveLength(0);
-    expect(masked.partialDates).toHaveLength(0);
-    expect(masked.mapping).toHaveLength(3);
-    expect(restoreText(masked.text,masked.mapping).text).toBe(source);
+    expect(masked.partialDates).toHaveLength(3);
+    expect(masked.mapping).toHaveLength(0);
+    expect(masked.text).toBe('April 2026, 04/2026, im April');
+    expect(restoreShiftedPartialDates(masked.text,masked.partialDates).text).toBe(source);
   });
   it('maintains the mixed full-date/yearless-date/token reverse order',()=>{
     const source='10.03.2026, 10. März und März 2026.';
@@ -184,8 +185,8 @@ describe('partial date recognition and safety',()=>{
       dateShiftEnabled:true,offsetDays:30
     });
     expect(masked.dates).toHaveLength(1);
-    expect(masked.partialDates).toHaveLength(1);
-    expect(masked.mapping).toHaveLength(1);
+    expect(masked.partialDates).toHaveLength(2);
+    expect(masked.mapping).toHaveLength(0);
     const intermediate=restoreShiftedPartialDates(masked.text,masked.partialDates);
     const full=restoreShiftedDates(intermediate.text,masked.dates.map(date=>date.shiftedIso),30);
     expect(restoreText(full.text,masked.mapping).text).toBe(source);
