@@ -1,4 +1,5 @@
 import type { RestorationObserver } from './restoration-spans';
+import {dateMarkerSpan} from './date-markers';
 /** Locale-independent calendar-day shifting. Never use local timestamps or Date.parse. */
 export type DateLanguage='de'|'en'|'fr'|'es'|'ru';
 import {resolveNumericDateOrder,usesLocalePolicy,type NumericDateOrder,type FixedDateOrder} from './date-locale';
@@ -270,13 +271,13 @@ export function restoreShiftedDates(
   const warnings=scan.issues.map(item=>'Datum "'+item.text+'": '+item.reason+'.');
   let text='',pos=0,changed=0;
   for(const match of scan.matches){
-    text+=source.slice(pos,match.start);
     // A shifted two-digit year can cross the parser's 1950/2050 pivot.
     // Prefer a unique exact day/month/two-digit-year match from the ledger.
     const shortMatches=match.yearDigits===2
       ? [...new Set(shiftedIsos.filter(iso=>iso.slice(2)===match.iso.slice(2)))]
       : [];
     if(shortMatches.length>1){
+      text+=source.slice(pos,match.start);
       observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+match.text.length,restored:false});
       text+=match.text;
       warnings.push('Datum "'+match.text+'": Mehrdeutiges zweistelliges Jahr.');
@@ -284,13 +285,15 @@ export function restoreShiftedDates(
       continue;
     }
     const original=shiftIsoDay(shortMatches[0]??match.iso,-offset);
-    if(original){const value=formatLike(original,match);observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+value.length,restored:true});text+=value;changed++;}
+    const span=original?dateMarkerSpan(source,match.start,match.end):match;
+    text+=source.slice(pos,span.start);
+    if(original){const value=formatLike(original,match);observe?.({start:span.start,end:span.end,outputStart:text.length,outputEnd:text.length+value.length,restored:true});text+=value;changed++;}
     else{
       observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+match.text.length,restored:false});
       text+=match.text;
       warnings.push('Datum "'+match.text+'" kann nicht zurückverschoben werden.');
     }
-    pos=match.end;
+    pos=span.end;
   }
   return {text:text+source.slice(pos),warnings,changed};
 }
