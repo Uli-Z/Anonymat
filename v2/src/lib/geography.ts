@@ -2,7 +2,7 @@ import knownCities from '../data/europe-cities.json';
 import prominentCities from '../data/europe-prominent-cities.json';
 import commonCityCollisions from '../data/de-common-city-collisions.json';
 
-export interface CityHit { start:number; end:number; text:string }
+export interface CityHit { start:number; end:number; text:string; confidence?:'review' }
 const fold = (value:string):string => value.normalize('NFC').toLocaleLowerCase('de');
 const wordPattern = /[\p{L}\p{M}]+(?:[-'’][\p{L}\p{M}]+)*/gu;
 const commonWords = new Set(commonCityCollisions.map(fold));
@@ -67,6 +67,20 @@ export function scanCities(text:string,names:readonly string[]=knownCities):City
       // to propose, unless observed as an ordinary expression in the corpus.
       const selfExplanatory=!homonym && (prominent.has(key) || /\s|-/.test(raw));
       if(contextual || selfExplanatory)hits.push({start,end,text:raw});
+    }
+  }
+  // Match explicit hyphen components only after attempting the complete place name.
+  // Never search arbitrary substrings: e.g. Hamburgersauce is not Hamburg.
+  const fullHits=[...hits].sort((a,b)=>a.start-b.start||b.end-a.end);
+  for(const word of words){
+    if(!word[0].includes('-'))continue;
+    if(fullHits.some(hit=>hit.start<=word.index&&hit.end>=word.index+word[0].length))continue;
+    const context=hasPlaceContext(text,word.index);
+    for(const part of word[0].matchAll(/[\p{L}\p{M}]+/gu)){
+      const raw=part[0],key=fold(raw),start=word.index+part.index;
+      if(!/^\p{Lu}/u.test(raw)||!lookup.has(key)||commonWords.has(key))continue;
+      if(context||prominent.has(key))hits.push({start,end:start+raw.length,text:raw,
+        ...(!context&&!/^(?:Nord|Süd|Ost|West|Mitte|Zentrum|Nordost|Nordwest|Südost|Südwest)$/u.test(word[0].slice(part.index+raw.length+1))?{confidence:'review' as const}:{})});
     }
   }
   return hits;
