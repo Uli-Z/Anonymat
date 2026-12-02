@@ -6,19 +6,22 @@ const html=pathToFileURL(resolve('dist/index.html')).href;
 
 test.use({ locale: 'de-DE' });
 
-async function markLastWord(page:import('@playwright/test').Page,word:string):Promise<void>{
+async function markLastWord(page:import('@playwright/test').Page,word:string,remember=true):Promise<void>{
   const editor=page.locator('.cm-content');
   await editor.click();
   await page.keyboard.press('ControlOrMeta+End');
   for(let i=0;i<word.length;i++)await page.keyboard.press('Shift+ArrowLeft');
-  await page.locator('.selection-popover').getByRole('button',{name:'Name',exact:true}).click();
+  const popover=page.locator('.selection-popover');
+  const checkbox=popover.getByRole('checkbox',{name:'Dauerhaft merken'});
+  await checkbox.setChecked(remember);
+  await popover.getByRole('button',{name:'Name',exact:true}).click();
 }
 test.beforeEach(async({page})=>{
   await page.addInitScript(() => localStorage.setItem('anonymat-first-run-ack-v2','accepted'));
   await page.goto(html);
 });
 
-test('local consent makes every learned term active in the next document',async({page})=>{
+test('explicit permanent selection and local consent make the term active in the next document',async({page})=>{
   await page.locator('.cm-content').fill('Bitte Zorbel');
   await markLastWord(page,'Zorbel');
   const consent=page.getByRole('dialog',{name:'Ersetzungen dauerhaft merken?'});
@@ -230,4 +233,31 @@ test('deleting a derived surname from its menu removes the original stored full-
   await page.getByRole('button',{name:/Neuer Text/}).click();
   await page.locator('.cm-content').fill('Xytronix meldete sich.');
   await expect(page.locator('.cm-anonymat-active')).toHaveCount(0);
+});
+
+
+test('session-only marks stay local even after permanent memory is enabled',async({page})=>{
+  const editor=page.locator('.cm-content');
+  await editor.fill('Bitte Zorbel');
+  await markLastWord(page,'Zorbel',true);
+  const consent=page.getByRole('dialog',{name:'Ersetzungen dauerhaft merken?'});
+  await consent.getByRole('button',{name:'Lokales Gedächtnis aktivieren'}).click();
+  await expect(consent).not.toBeVisible();
+  await page.getByRole('button',{name:/Neuer Text/}).click();
+  await editor.fill('Bitte Bexima');
+  await markLastWord(page,'Bexima',false);
+  await expect(consent).not.toBeVisible();
+  await expect(page.locator('.cm-anonymat-active')).toHaveText('Bexima');
+  await page.getByRole('button',{name:/Neuer Text/}).click();
+  await editor.fill('Zorbel und Bexima.');
+  await expect(page.locator('.cm-anonymat-active')).toHaveText('Zorbel');
+  await page.reload();
+  await editor.fill('Bitte Crenala');
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  for(let i=0;i<'Crenala'.length;i++)await page.keyboard.press('Shift+ArrowLeft');
+  await expect(page.locator('.selection-popover').getByRole('checkbox',{name:'Dauerhaft merken'})).not.toBeChecked();
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  await expect(page.getByRole('button',{name:'Gelernten Begriff Zorbel löschen'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Gelernten Begriff Bexima löschen'})).toHaveCount(0);
 });
