@@ -166,7 +166,7 @@ function getParsed(
     return {...base,precision:'day-only',style:'day-only',day,month:0};
   }
   if(kind==='context-month'||kind==='bare-month'){
-    const cue=source.slice(Math.max(0,start-48),start);
+    const cue=source.slice(Math.max(0,start-48),start).replace(/\[\s*$/u,'');
     const hint:DateLanguage|undefined=/\bim\s*$/iu.test(cue)?'de':/\b(?:in)\s*$/iu.test(cue)&&englishContext?'en':/\ben\s*$/iu.test(cue)?'fr':undefined;
     const marker=hasDateMarker(source,start,start+full.length);
     const bareHint:DateLanguage|undefined=englishContext?'en':/^\p{Lu}/u.test(full)?'de':undefined;
