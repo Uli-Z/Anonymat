@@ -2,6 +2,7 @@
   import type { ChangeDesc } from '@codemirror/state';
   import { onMount, tick } from 'svelte';
   import { version as appVersion } from '../package.json';
+  import { compareVersions, fetchRelease, isPrerelease, type ReleaseInfo } from './lib/release-check';
   import {resolveNumericDateOrder} from './lib/date-locale';
   import { buildAIInstructions, instructionModes, clipboardText } from './lib/ai-instructions';
   import { browserLanguages, loadLanguagePreference, resolveLanguage, saveLanguagePreference, translate, translateDiagnostic, type LanguagePreference } from './lib/ui-i18n';
@@ -88,7 +89,19 @@
   downloadUrl.hash = '';
   const downloadName = `anonymat-${appVersion}.html`;
   const repositoryUrl = 'https://github.com/Uli-Z/Anonymat';
+  let includePrereleases=$state(isPrerelease(appVersion));
+  let releaseStatus=$state<'idle'|'loading'|'ready'|'error'>('idle');
+  let availableRelease=$state<ReleaseInfo|null>(null);
   function openAbout():void{quickAction=null;menu=null;aboutDialog?.showModal();}
+  async function checkForRelease():Promise<void>{
+    if(releaseStatus==='loading')return;
+    releaseStatus='loading';
+    availableRelease=null;
+    try{
+      availableRelease=await fetchRelease(includePrereleases);
+      releaseStatus='ready';
+    }catch{releaseStatus='error';}
+  }
   let reviewDialog: HTMLDialogElement | undefined;
   let consentState = $state<'unknown'|'on'|'off'>('unknown');
   let learnedRules = $state<LearnedRule[]>([]);
@@ -1422,6 +1435,28 @@
           <a href={repositoryUrl+'/blob/main/LICENSE'} target="_blank" rel="noopener noreferrer">GPL-3.0 ↗</a>
           <a href={repositoryUrl+'/issues'} target="_blank" rel="noopener noreferrer">{t("Fehler melden")} ↗</a>
         </div>
+      </section>
+      <section>
+        <h3>{t("Versionsprüfung")}</h3>
+        <p>{t("Installierte Version:")} {appVersion}</p>
+        <label class="remember-selection">
+          <input type="checkbox" checked={includePrereleases} disabled={releaseStatus==='loading'}
+            onchange={event=>{includePrereleases=event.currentTarget.checked;availableRelease=null;releaseStatus='idle';}}/>
+          <span>{t("Auch Vorabversionen berücksichtigen")}</span>
+        </label>
+        <p>{t("Nur auf Klick wird GitHub nach veröffentlichten Versionen gefragt. Dabei werden keine Texte, Ersetzungen oder gespeicherten Begriffe übertragen.")}</p>
+        <button type="button" class="secondary-button" disabled={releaseStatus==='loading'} onclick={()=>void checkForRelease()}>
+          {t(releaseStatus==='loading'?"Versionen werden geprüft…":"Nach Updates suchen")}
+        </button>
+        {#if releaseStatus==='ready' && availableRelease}
+          <div role="status">
+            <p>{t("Verfügbare Version:")} {availableRelease.version} · {t(availableRelease.prerelease?"Vorabversion":"Stabile Version")}</p>
+            <p>{t(compareVersions(availableRelease.version,appVersion)>0?"Eine neuere Version ist verfügbar.":compareVersions(availableRelease.version,appVersion)===0?"Diese Version ist aktuell.":"Die installierte Version ist neuer als die gefundene Veröffentlichung.")}</p>
+            <a href={availableRelease.url} target="_blank" rel="noopener noreferrer">{t("Veröffentlichung öffnen")} ↗</a>
+          </div>
+        {:else if releaseStatus==='error'}
+          <p role="status">{t("Versionsprüfung nicht möglich. Prüfe die Internetverbindung oder öffne die Versionsseite manuell.")}</p>
+        {/if}
       </section>
       <section>
         <h3>{t("Haftung & Verantwortung")}</h3>

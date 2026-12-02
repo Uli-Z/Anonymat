@@ -91,3 +91,51 @@ test('About switches immediately when language preference changes', async ({page
   await page.getByRole('button',{name:'Über Anonymat'}).click();
   await expect(page.getByRole('dialog',{name:'Über Anonymat'})).toContainText('Datenschutz & Offline-Nutzung');
 });
+
+test('release check is opt-in and sends only a fixed public metadata request',async({page})=>{
+  const requests:string[]=[];
+  await page.route('https://api.github.com/repos/Uli-Z/Anonymat/releases**',async route=>{
+    const request=route.request();
+    requests.push(request.url());
+    expect(request.method()).toBe('GET');
+    expect(request.postData()).toBeNull();
+    expect(request.headers()['referer']).toBeUndefined();
+    await route.fulfill({json:[
+      {tag_name:'v99.0.0-alpha.10',draft:false,prerelease:true},
+      {tag_name:'v99.0.0-alpha.2',draft:false,prerelease:true},
+      {tag_name:'v100.0.0',draft:true,prerelease:false}
+    ],headers:{'Access-Control-Allow-Origin':'*'}});
+  });
+  await page.goto(html);
+  await page.locator('.cm-content').fill('PRIVATE_TEST_SENTINEL_7c3f12');
+  await page.getByRole('button',{name:'Über Anonymat'}).click();
+  const about=page.getByRole('dialog',{name:'Über Anonymat'});
+  await expect(about).toBeVisible();
+  expect(requests).toEqual([]);
+  await about.getByRole('checkbox',{name:'Auch Vorabversionen berücksichtigen'}).setChecked(true);
+  await about.getByRole('button',{name:'Nach Updates suchen'}).click();
+  await expect(about).toContainText('Verfügbare Version: 99.0.0-alpha.10');
+  await expect(about).toContainText('Eine neuere Version ist verfügbar.');
+  await expect(about.getByRole('link',{name:/Veröffentlichung öffnen/})).toHaveAttribute('href','https://github.com/Uli-Z/Anonymat/releases/tag/v99.0.0-alpha.10');
+  expect(requests).toEqual(['https://api.github.com/repos/Uli-Z/Anonymat/releases?per_page=100']);
+  await about.getByRole('button',{name:'Schließen',exact:true}).click();
+  await expect(page.locator('.cm-content')).toContainText('PRIVATE_TEST_SENTINEL_7c3f12');
+});
+
+test('stable channel uses the stable endpoint and a failed check is recoverable',async({page})=>{
+  let requests=0;
+  await page.route('https://api.github.com/repos/Uli-Z/Anonymat/releases/latest',async route=>{
+    requests++;
+    if(requests===1){await route.abort();return;}
+    await route.fulfill({json:{tag_name:'v99.0.0',draft:false,prerelease:false},headers:{'Access-Control-Allow-Origin':'*'}});
+  });
+  await page.goto(html);
+  await page.getByRole('button',{name:'Über Anonymat'}).click();
+  const about=page.getByRole('dialog',{name:'Über Anonymat'});
+  await about.getByRole('checkbox',{name:'Auch Vorabversionen berücksichtigen'}).setChecked(false);
+  await about.getByRole('button',{name:'Nach Updates suchen'}).click();
+  await expect(about).toContainText('Versionsprüfung nicht möglich.');
+  await about.getByRole('button',{name:'Nach Updates suchen'}).click();
+  await expect(about).toContainText('Verfügbare Version: 99.0.0');
+  expect(requests).toBe(2);
+});
