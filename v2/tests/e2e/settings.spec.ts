@@ -106,3 +106,30 @@ test('number detection toggle persists and affects the next text',async({page})=
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   await expect(numbers).toBeChecked();
 });
+
+test('European default and persistent English-only US date preference',async({page})=>{
+  const settings=page.locator('dialog.settings-dialog');
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  const order=settings.locator('#source-date-order');
+  await expect(order).toHaveValue('locale');
+  await order.selectOption('locale-us');
+  await settings.locator('#date-shift-mode').selectOption('manual');
+  await settings.locator('#date-offset').fill('30');
+  await settings.getByRole('button',{name:'Schließen',exact:true}).click();
+  await page.locator('.cm-content').fill('Die Verlegung erfolgte am 10.12.2024.');
+  await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
+  await expect(page.locator('.preview')).toContainText('09.01.2025');
+  await page.getByRole('button',{name:'Text kopieren'}).click();
+  await page.getByRole('button',{name:'KI-Antwort einfügen'}).click();
+  await page.getByRole('textbox',{name:'KI-Antwort mit Platzhaltern'}).fill('Le patient a été transféré le 09/01/2025, puis le 12/02/2025.');
+  await expect(page.locator('.restore-preview')).toContainText('10/12/2024');
+  await expect(page.locator('.restore-preview')).toContainText('13/01/2025');
+  await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
+  await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  await expect(order).toHaveValue('locale-us');
+  await settings.getByRole('button',{name:'Schließen',exact:true}).click();
+  await page.reload();
+  await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
+  await expect(order).toHaveValue('locale-us');
+});
