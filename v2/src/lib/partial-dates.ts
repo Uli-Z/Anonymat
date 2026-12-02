@@ -5,6 +5,7 @@
  * Other incomplete expressions cannot carry a meaningful day-based offset
  * and stay protected by tokens.
  */
+import { isClinicalMeasurement } from './clinical-context';
 import {
   MONTHS, SHORT_MONTHS, scanDates, shiftIsoDay, calendarDayDifference,
   type DateLanguage, type NumericDateOrder
@@ -39,6 +40,8 @@ for(const lang of ['de','en','fr','es','ru'] as const){
 aliases.set('maerz',[{language:'de',month:3,short:false}]);
 aliases.set('mrz',[{language:'de',month:3,short:true}]);
 for(const [i,word] of ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'].entries())
+  aliases.set(clean(word),[{language:'ru',month:i+1,short:false}]);
+for(const [i,word] of ['январе','феврале','марте','апреле','мае','июне','июле','августе','сентябре','октябре','ноябре','декабре'].entries())
   aliases.set(clean(word),[{language:'ru',month:i+1,short:false}]);
 for(const [word,month] of [['фев',2],['сен',9],['ноя',11]] as const)
   aliases.set(clean(word),[{language:'ru',month,short:true}]);
@@ -181,6 +184,7 @@ export function scanPartialDates(source:string,options:PartialDateOptions={}):Pa
     // Reject incomplete prefixes of full calendar dates, including bad dates.
     const end=start+body.length;
     if(protectedSpans.some(span=>start<span.end&&span.start<end))continue;
+    if(scanner.kind.startsWith('numeric-') && isClinicalMeasurement(source,start,end))continue;
     const parsed=getParsed(source,scanner.kind,body,start,options);
     if(parsed)proposals.push(parsed);
   }
