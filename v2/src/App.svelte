@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ChangeDesc } from '@codemirror/state';
   import { onMount } from 'svelte';
+  import { AI_INSTRUCTIONS, clipboardText } from './lib/ai-instructions';
   import { browserLanguages, loadLanguagePreference, resolveLanguage, saveLanguagePreference, translate, translateDiagnostic, type LanguagePreference } from './lib/ui-i18n';
   import MarkedEditor from './components/MarkedEditor.svelte';
   import { KIND_LABELS, sameTerm, overlaps as spansOverlap, type Finding, type Kind, type DetectionSettings } from './lib/detect-types';
@@ -102,6 +103,7 @@
   let selectionReplacementMode = $state<'default'|'token'|'synthetic'>('default');
   let bulkDeselectedIds = $state<string[]>([]);
   let reply = $state('');
+  let includeAIInstructions = $state(false);
   let notice = $state('');
   let maskedCopyFeedback = $state<'idle'|'success'|'error'>('idle');
   let maskedCopyTimer: number | undefined;
@@ -765,7 +767,7 @@
     };
     const job=latestJob;
     clearMaskedCopyFeedback();
-    const success=await copy(prepared.text,'Pseudonymisierter Text',false);
+    const success=await copy(clipboardText(prepared.text,includeAIInstructions),'Pseudonymisierter Text',false);
     if(success)exportSnapshot=snapshot;
     if(job!==latestJob)return;
     maskedCopyFeedback=success?'success':'error';
@@ -984,6 +986,18 @@
           <span class="preview-empty">{t("Hier erscheint die Vorschau mit den ersetzten Angaben.")}</span>
         {/if}
       </div>
+      {#if resultVisible && !isAnalyzing && !analysisError && source.trim()}
+        <label class="ai-copy-option">
+          <input type="checkbox" bind:checked={includeAIInstructions}/>
+          <span>{t("Englische KI-Anweisung beim Kopieren voranstellen")}</span>
+        </label>
+        {#if includeAIInstructions}
+          <details class="settings-details">
+            <summary>{t("KI-Anweisung anzeigen")}</summary>
+            <p lang="en">{AI_INSTRUCTIONS}</p>
+          </details>
+        {/if}
+      {/if}
       {#if resultVisible && pending.length}
         <div class="proposal-review-banner" role="status">
           <div class="proposal-review-copy">
