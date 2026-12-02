@@ -3,7 +3,7 @@
 const abbreviations=new Set('CT MRT MRI RÖ CTG EKG ECG EEG EMG TTE TEE POCUS FAST BGA ABG VBG Hb Hkt pH HCT MCV MCH MCHC CRP PCT INR PTT aPTT HbA1c TSH fT3 fT4 GOT GPT AST ALT GGT LDH CK CK-MB BNP NT-proBNP GFR eGFR AKI ANV COPD ARDS NIV HFNC PEEP FiO2 SpO2 SaO2 PaO2 PaCO2 pCO2 pO2 RR MAP HF AF VHF ROSC CPR PCI PTCA CABG STEMI NSTEMI ICU ITS IMC ZVK PICC ECMO IABP DK PEG PEJ i.v. p.o.'.split(' ').map(s=>s.toUpperCase()));
 export function isClinicalAbbreviation(value:string):boolean{
   // Preserve ordinary mixed-case names (e.g. Mai); match only conventional shorthand.
-  return abbreviations.has(value.toUpperCase()) && (value.length<=2 ? value===value.toUpperCase() : /[A-ZÄÖÜ].*[A-ZÄÖÜ]|\d/u.test(value) || /^(?:Hb|Hkt|aPTT|eGFR|pH|i\.v\.|p\.o\.)$/u.test(value));
+  return abbreviations.has(value.toUpperCase()) && (/^(?:Hb|Hkt|aPTT|eGFR|pH|i\.v\.|p\.o\.)$/u.test(value) || /[A-ZÄÖÜ].*[A-ZÄÖÜ]|\d/u.test(value));
 }
 // Exact words, not substrings: do not suppress a genuine name merely for
 // containing a medical syllable or a street suffix.
