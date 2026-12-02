@@ -72,9 +72,17 @@ export function scanCities(text:string,names:readonly string[]=knownCities):City
   // Match explicit hyphen components only after attempting the complete place name.
   // Never search arbitrary substrings: e.g. Hamburgersauce is not Hamburg.
   const fullHits=[...hits].sort((a,b)=>a.start-b.start||b.end-a.end);
+  let coveredUntil=0,hitIndex=0;
   for(const word of words){
-    if(!word[0].includes('-'))continue;
-    if(fullHits.some(hit=>hit.start<=word.index&&hit.end>=word.index+word[0].length))continue;
+    while(hitIndex<fullHits.length && fullHits[hitIndex].start<=word.index)coveredUntil=Math.max(coveredUntil,fullHits[hitIndex++].end);
+    if(coveredUntil>=word.index+word[0].length)continue;
+    if(!word[0].includes('-')){
+      // Limited productive German compounds; review only, no arbitrary suffix matching.
+      const compound=/^(\p{Lu}[\p{L}\p{M}]{2,})(?:besuch|reise|aufenthalt|urlaub|ausflug|umzug|fahrt|rückkehr|rundfahrt)$/u.exec(word[0]);
+      if(compound&&lookup.has(fold(compound[1]))&&prominent.has(fold(compound[1]))&&!commonWords.has(fold(compound[1])))
+        hits.push({start:word.index,end:word.index+compound[1].length,text:compound[1],confidence:'review'});
+      continue;
+    }
     const context=hasPlaceContext(text,word.index);
     for(const part of word[0].matchAll(/[\p{L}\p{M}]+/gu)){
       const raw=part[0],key=fold(raw),start=word.index+part.index;
