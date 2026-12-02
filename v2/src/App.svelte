@@ -1153,7 +1153,7 @@
     {#if notice}<div class="toast" role="status">{t(notice)}</div>{/if}
   </main>
 
-  <footer class="site-footer"><span>Anonymat 2.0 Alpha · Open Source</span><span>{t("Automatische Erkennung ist nicht vollständig – vor Weitergabe prüfen.")}</span></footer>
+  <footer class="site-footer"><span>Anonymat 2.1.0 · Open Source</span><span>{t("Automatische Erkennung ist nicht vollständig – vor Weitergabe prüfen.")}</span></footer>
 
       <dialog class="findings-dialog" bind:this={findingsDialog} aria-labelledby="findings-title">
         <div class="panel-heading">
