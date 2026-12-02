@@ -75,6 +75,8 @@
   let copyWarningDialog: HTMLDialogElement | undefined;
   let copyWarningAcceptedJob = -1;
   let learningBusy = $state(false);
+  let memoryLoadState=$state<'idle'|'loading'|'ready'|'error'>('idle');
+  let memoryLoadGeneration=0;
   let rememberSelection=$state(false);
   let persistenceStatus=$state<'unknown'|'granted'|'not-granted'|'unavailable'>('unknown');
   function chooseRememberSelection(value:boolean):void{
@@ -163,9 +165,39 @@
   function memoryFailure():void{
     notice=t("Der lokale Regelspeicher ist nicht verfügbar. Die Markierungen gelten weiterhin für diesen Text.");
   }
+  // Optional browser Storage API must never interrupt loading existing rules.
+  async function checkPersistentStorage():Promise<void>{
+    try{
+      persistenceStatus=navigator.storage?.persisted
+        ? (await navigator.storage.persisted()?'granted':'not-granted'):'unavailable';
+    }catch{persistenceStatus='unavailable';}
+  }
+  async function reloadLearnedRules():Promise<void>{
+    if(consentState!=='on'||memoryLoadState==='loading')return;
+    const generation=++memoryLoadGeneration;
+    memoryLoadState='loading';
+    try{
+      const rules=await loadLearnedRules();
+      if(generation!==memoryLoadGeneration||consentState!=='on')return;
+      learnedRules=mergeRemembered(rules,learnedRules);
+      memoryLoadState='ready';
+    }catch{
+      if(generation!==memoryLoadGeneration)return;
+      // Do not revoke consent or silently pretend an inaccessible store is empty.
+      memoryLoadState='error';
+      memoryFailure();
+    }
+  }
+  function openSettings():void{
+    if(consentState==='on'&&memoryLoadState!=='ready')void reloadLearnedRules();
+    settingsDialog?.showModal();
+  }
   async function enableMemory(enabled:boolean):Promise<void>{
     if(learningBusy)return;
     if(!enabled){
+      ++memoryLoadGeneration;
+      memoryLoadState='idle';
+      learnedRules=[];
       pendingLearning=[];
       chooseRememberSelection(false);
       consentState='off';
@@ -174,7 +206,8 @@
       return;
     }
     learningBusy=true;
-    void requestPersistentStorage();
+    ++memoryLoadGeneration;
+    memoryLoadState='loading';
     const queued=[...pendingLearning];
     try{
       const saved=await loadLearnedRules();
@@ -182,13 +215,13 @@
       learnedRules=mergeRemembered(saved,queued);
       pendingLearning=[];
       consentState='on';
+      memoryLoadState='ready';
       try{localStorage.setItem('anonymat-learning-consent-v1','on');}catch{memoryFailure();}
       consentDialog?.close();
-    }catch{memoryFailure();}
+    }catch{memoryLoadState='error';memoryFailure();}
     finally{learningBusy=false;}
   }
   onMount(()=>{
-    let cancelled=false;
     let pref:'unknown'|'on'|'off'='unknown';
     try{
       const value=localStorage.getItem('anonymat-learning-consent-v1');
@@ -212,19 +245,14 @@
       }
     }catch{ /* Private browsing can restrict site storage. */ }
     consentState=pref;
-    if(navigator.storage?.persisted)void navigator.storage.persisted().then(granted=>{if(!cancelled)persistenceStatus=granted?'granted':'not-granted';}).catch(()=>{if(!cancelled)persistenceStatus='unavailable';});
-    else persistenceStatus='unavailable';
+    void checkPersistentStorage();
     let firstRunAccepted=false;
     try{firstRunAccepted=localStorage.getItem(FIRST_RUN_ACK_KEY)==='accepted';}
     catch{ /* A blocked store means the warning will reappear on reload. */ }
     if(!firstRunAccepted)firstRunDialog?.showModal();
-    if(pref==='on'){
-      void loadLearnedRules().then(rules=>{
-        if(!cancelled && consentState==='on')learnedRules=mergeRemembered(rules,learnedRules);
-      }).catch(()=>{if(!cancelled){consentState='off';memoryFailure();}});
-    }
+    if(pref==='on')void reloadLearnedRules();
     return ()=>{
-      cancelled=true;
+      ++memoryLoadGeneration;
       window.clearTimeout(reviewPromptTimer);
       window.clearTimeout(maskedCopyTimer);
     };
@@ -246,8 +274,10 @@
     const rule=makeRule(term,kind);
     if(!rule)return;
     if(consentState==='on'){
-      learnedRules=mergeRemembered(learnedRules,[rule]);
-      void saveLearnedRules([rule]).catch(memoryFailure);
+      // Only show a rule as permanently stored after the transaction commits.
+      void saveLearnedRules([rule]).then(()=>{
+        if(consentState==='on')learnedRules=mergeRemembered(learnedRules,[rule]);
+      }).catch(memoryFailure);
     }else{
       pendingLearning=mergeRemembered(pendingLearning,[rule]);
       if(!consentDialog?.open)consentDialog?.showModal();
@@ -255,8 +285,9 @@
   }
   function updateLearned(rule:LearnedRule,patch:Pick<LearnedRule,'kind'>):void{
     const updated={...rule,...patch,updatedAt:Date.now()};
-    learnedRules=mergeRemembered(learnedRules,[updated]);
-    void saveLearnedRules([updated]).catch(memoryFailure);
+    void saveLearnedRules([updated]).then(()=>{
+      if(consentState==='on')learnedRules=mergeRemembered(learnedRules,[updated]);
+    }).catch(memoryFailure);
   }
   async function forgetLearned(key:string):Promise<void>{
     if(!learnedRules.some(rule=>rule.key===key))return;
@@ -924,7 +955,7 @@
     </div>
     <div class="topbar-actions">
       <button class="faq-trigger" type="button" onclick={() => {quickAction=null;menu=null;faqDialog?.showModal();}}>{t("Hilfe & FAQ")}</button>
-      <button class="settings-trigger" type="button" onclick={() => settingsDialog?.showModal()} aria-label={t("Einstellungen öffnen")}>
+      <button class="settings-trigger" type="button" onclick={openSettings} aria-label={t("Einstellungen öffnen")}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="4"/></svg>
         <span>{t("Einstellungen")}</span>
       </button>
@@ -1409,6 +1440,11 @@
         </label>
         {#if consentState==='on'}
           <p class="settings-note">{t("Nur Begriffe mit aktivierter Option „Dauerhaft merken“ werden neu gespeichert.")}</p>
+          {#if memoryLoadState==='loading'}<p role="status">{t("Gespeicherte Begriffe werden geladen…")}</p>{/if}
+          {#if memoryLoadState==='error'}
+            <div class="inline-warning" role="alert">{t("Gespeicherte Begriffe konnten nicht geladen werden. Bitte erneut versuchen.")}</div>
+            <button type="button" class="secondary-button" onclick={()=>void reloadLearnedRules()}>{t("Erneut laden")}</button>
+          {/if}
           <p class="settings-note">{t(persistenceStatus==='granted'?"Der Browser hat persistenten Speicher gewährt.":persistenceStatus==='unavailable'?"Persistenter Speicherschutz ist in diesem Browser nicht verfügbar.":persistenceStatus==='not-granted'?"Der Browser kann gespeicherte Daten automatisch löschen.":"Der Schutz des lokalen Speichers ist noch nicht geprüft.")}</p>
           {#if persistenceStatus!=='granted'}<button type="button" class="secondary-button" onclick={()=>void requestPersistentStorage()}>{t("Persistenten Speicher anfragen")}</button>{/if}
           <p class="settings-note">{learnedRules.length} {learnedRules.length===1?t('gespeicherter Begriff. Er wird in zukünftigen Texten automatisch pseudonymisiert.'):t('gespeicherte Begriffe. Sie werden in zukünftigen Texten automatisch pseudonymisiert.')}</p>
