@@ -25,7 +25,7 @@ export interface PartialMatch{
   separator?:string;endDot?:boolean;dayDot?:boolean;padDay?:boolean;padMonth?:boolean;
   short?:boolean;monthDot?:boolean;reason?:string;approximation?:Exclude<MonthPart,'whole'>;
 }
-export interface PartialDateOptions{numericOrder?:NumericDateOrder;offsetDays?:number;shiftedFullDates?:readonly string[];shiftedPartialDates?:readonly string[]}
+export interface PartialDateOptions{numericOrder?:NumericDateOrder;offsetDays?:number;requireDerivedMarkers?:boolean;shiftedFullDates?:readonly string[];shiftedPartialDates?:readonly string[]}
 export interface ShiftedPartial{
   original:string;shifted:string;originalIso:string;shiftedIso:string;
   period?:{original:MonthPeriod;shifted:MonthPeriod;originalStart:string;originalEnd:string;shiftedStart:string;shiftedEnd:string;language:DateLanguage};
@@ -373,26 +373,51 @@ export function restoreShiftedPartialDates(
   const anchors=[...ledger.map(entry=>entry.shiftedIso),...(options.shiftedFullDates??[])]
     .filter(iso=>shiftIsoDay(iso,0)!==null);
   if(!anchors.length)return {text:source,warnings:[],changed:0};
-  const knownByDayMonth=new Map<string,ShiftedPartial>();
+  const knownByDayMonth=new Map<string,Map<string,string>>();
   const knownPeriods=new Map<string,ShiftedPartial[]>();
   const key=(iso:string)=>iso.slice(5);
+  function rememberDay(shifted:string,original:string):void{
+    const group=knownByDayMonth.get(key(shifted))??new Map<string,string>();
+    group.set(key(original),original);knownByDayMonth.set(key(shifted),group);
+  }
   for(const entry of ledger){
     if(entry.period){
       const periodKey=monthPeriodKey(entry.period.shifted);
       const entries=knownPeriods.get(periodKey)??[];
       entries.push(entry);knownPeriods.set(periodKey,entries);continue;
     }
-    if(!knownByDayMonth.has(key(entry.shiftedIso)))knownByDayMonth.set(key(entry.shiftedIso),entry);
+    rememberDay(entry.shiftedIso,entry.originalIso);
   }
   const offset=options.offsetDays;
   const canDerive=Number.isSafeInteger(offset)&&offset!==0&&Math.abs(offset as number)<=3650;
+  if(canDerive)for(const iso of options.shiftedFullDates??[]){
+    const original=shiftIsoDay(iso,-(offset as number));
+    if(original)rememberDay(iso,original);
+  }
+  const exactAnchors=[...ledger.filter(entry=>!entry.period).map(entry=>entry.shiftedIso),...(options.shiftedFullDates??[])].filter(iso=>shiftIsoDay(iso,0)!==null);
+  const derivationAnchors=options.requireDerivedMarkers?exactAnchors:anchors;
+  const years=new Set<number>();
+  for(const anchor of derivationAnchors){
+    const year=Number(anchor.slice(0,4));
+    for(const delta of [-1,0,1])years.add(year+delta);
+  }
   let text='',pos=0,changed=0;
   const warnings:string[]=[];
-  for(const match of scanPartialDates(source,{...options,shiftedPartialDates:ledger.filter(entry=>!entry.period).map(entry=>entry.shiftedIso)})){
+  for(const match of scanPartialDates(source,{...options,shiftedPartialDates:[...ledger.filter(entry=>!entry.period).map(entry=>entry.shiftedIso),...(options.shiftedFullDates??[])]})){
     const period=monthPeriod(match);
     if(period){
       const entries=knownPeriods.get(monthPeriodKey(period))??[];
-      if(!entries.length)continue;
+      if(!entries.length){
+        if(options.requireDerivedMarkers){
+          const span=dateMarkerSpan(source,match.start,match.end);
+          const value=source.slice(span.start,span.end);
+          text+=source.slice(pos,span.start);
+          observe?.({start:span.start,end:span.end,outputStart:text.length,outputEnd:text.length+value.length,restored:false});
+          text+=value;pos=span.end;
+          if(hasDateMarker(source,match.start,match.end))warnings.push('Unbekannte verschobene Monatsangabe "'+match.text+'" bitte manuell prüfen.');
+        }
+        continue;
+      }
       const unique=new Set(entries.map(entry=>monthPeriodKey(entry.period!.original)));
       const known=entries.find(entry=>entry.shifted===match.text)??entries[0];
       const value=unique.size===1
@@ -409,20 +434,17 @@ export function restoreShiftedPartialDates(
     if(match.precision!=='day-month' && match.precision!=='ambiguous')continue;
     const dayMonth=String(match.month).padStart(2,'0')+'-'+String(match.day).padStart(2,'0');
     const known=match.precision==='day-month'?knownByDayMonth.get(dayMonth):undefined;
-    let originalIso=known?.originalIso??null;
-    if(!originalIso && match.precision==='day-month' && canDerive){
+    const ambiguousKnown=(known?.size??0)>1;
+    const mayDerive=!options.requireDerivedMarkers||hasDateMarker(source,match.start,match.end);
+    let originalIso=known?.size===1?[...known.values()][0]:null;
+    if(!originalIso && !ambiguousKnown && match.precision==='day-month' && canDerive && mayDerive && derivationAnchors.length){
       // Pick a valid calendar year closest to known shifted days, handling
       // Feb 29 and New Year's crossings without a current-year assumption.
-      const years=new Set<number>();
-      for(const anchor of anchors){
-        const year=Number(anchor.slice(0,4));
-        for(const delta of [-1,0,1])years.add(year+delta);
-      }
       let best:{iso:string;distance:number}|null=null;
       for(const year of years){
         const candidate=shiftIsoDay(String(year).padStart(4,'0')+'-'+dayMonth,0);
         if(!candidate)continue;
-        const distance=Math.min(...anchors.map(anchor=>
+        const distance=Math.min(...derivationAnchors.map(anchor=>
           Math.abs(calendarDayDifference(anchor,candidate)??Infinity)
         ));
         if(!best || distance<best.distance)best={iso:candidate,distance};
@@ -439,8 +461,9 @@ export function restoreShiftedPartialDates(
     }else{
       observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+match.text.length,restored:false});
       text+=match.text;
-      if(match.precision==='ambiguous')
+      if(match.precision==='ambiguous'||ambiguousKnown)
         warnings.push('Uneindeutige unvollständige Datumsangabe "'+match.text+'" nicht zurückverschoben.');
+      else if(options.requireDerivedMarkers)warnings.push('Unbekannte unvollständige Datumsangabe "'+match.text+'" bleibt unverändert.');
     }
     pos=span.end;
   }
