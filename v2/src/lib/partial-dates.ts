@@ -1,4 +1,5 @@
 import type { RestorationObserver } from './restoration-spans';
+import {dateMarkerSpan,hasDateMarker} from './date-markers';
 /**
  * Partial calendar expressions: dates containing a day and month can be
  * shifted against a fixed, internal leap year (2000). The original year is
@@ -61,7 +62,10 @@ const scanners=[
   {kind:'month-day',re:new RegExp(left+'(?<body>[\\p{L}]{3,}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?)'+right,'giu')},
   {kind:'month-year',re:new RegExp(left+'(?<body>[\\p{L}]{3,}\\.?\\s+(?:de\\s+)?\\d{4})'+right,'giu')},
   {kind:'numeric-month-year',re:new RegExp(left+'(?<body>\\d{1,2}[./]\\d{4}|\\d{4}[-/]\\d{1,2})'+right,'gu')},
-  {kind:'context-month',re:new RegExp(left+'(?:im|in|en|durante|в)\\s+(?<body>[\\p{L}]{3,}\\.?)'+right,'giu')},
+  {kind:'context-month',re:new RegExp(left+'(?:im|in|en|durante|в|seit|ab|bis|von|since|until|from|depuis|jusqu’en|desde|hasta)\\s+\\[?\\s*(?<body>[\\p{L}]{3,}\\.?)'+right,'giu')},
+  // Full month names are meaningful even without a preposition (e.g. "August wurde...").
+  // Ambiguous everyday words in other languages require context or explicit brackets.
+  {kind:'bare-month',re:new RegExp(left+'(?<body>'+[...new Set([...Object.values(MONTHS).flat(),'январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь','Maerz'])].sort((a,b)=>b.length-a.length).join('|')+')'+right,'giu')},
   {kind:'context-day',re:new RegExp(left+'(?:am|on\\s+the|le|el)\\s+(?<body>\\d{1,2}(?:st|nd|rd|th)?\\.?)'+right,'giu')},
   {kind:'context-year',re:new RegExp(left+'(?:im\\s+Jahr|in|en|durante\\s+el\\s+año)\\s+(?<body>\\d{4})'+right,'giu')}
 ] as const;
@@ -78,6 +82,7 @@ function validMonthDay(day:number,month:number):boolean{
 }
 function numericContext(source:string,index:number,body:string):boolean{
   // Plain 10.03 could be a decimal value; require a calendar cue.
+  if(hasDateMarker(source,index,index+body.length))return true;
   if(body.endsWith('.') && body.includes('.'))return true;
   return /(?:\bam|\bvom|\bzum|\bseit|\bbis|\bab|\bon|\ble|\bel|\bdu|\bau|\bdesde|\bhasta)\s*$/iu.test(source.slice(Math.max(0,index-15),index));
 }
@@ -160,11 +165,21 @@ function getParsed(
     if(day<1||day>31)return null;
     return {...base,precision:'day-only',style:'day-only',day,month:0};
   }
-  if(kind==='context-month'){
-    const cue=source.slice(Math.max(0,start-12),start);
+  if(kind==='context-month'||kind==='bare-month'){
+    const cue=source.slice(Math.max(0,start-48),start);
     const hint:DateLanguage|undefined=/\bim\s*$/iu.test(cue)?'de':/\b(?:in)\s*$/iu.test(cue)&&englishContext?'en':/\ben\s*$/iu.test(cue)?'fr':undefined;
-    const month=monthInfo(full,hint);
+    const marker=hasDateMarker(source,start,start+full.length);
+    const bareHint:DateLanguage|undefined=englishContext?'en':/^\p{Lu}/u.test(full)?'de':undefined;
+    const month=monthInfo(full,hint??bareHint);
     if(!month)return null;
+    if(kind==='bare-month'&&!marker){
+      if(/(?:Herrn?|Frau|Dr\.?|Prof\.?|Mr\.?|Mrs\.?|Ms\.?|Monsieur|Madame|Sr\.?|Sra\.?)\s*$/iu.test(cue))return null;
+      if(month.short)return null;
+      // August can be a given name, but a standalone capitalized German month
+      // in temporal prose is a date; explicit personal titles take precedence.
+      if(/^(?:may|march|mars|mai|marzo|abril|junio|julio|agosto)$/iu.test(full)&&month.language!=='de')return null;
+      if(month.language==='de'&&!/^\p{Lu}/u.test(full))return null;
+    }
     return {...base,precision:'month-only',style:'month-only',month:month.month,
       language:month.language,short:month.short,monthDot:full.endsWith('.')};
   }
@@ -212,7 +227,7 @@ export function scanPartialDates(source:string,options:PartialDateOptions={}):Pa
     let body=rawBody;
     // A period after a spelled-out month ("10. Mai.") is sentence punctuation,
     // not part of the date. Keep the period for genuine short forms ("10. Mrz.").
-    if(scanner.kind==='day-text' && body.endsWith('.')){
+    if((scanner.kind==='day-text'||scanner.kind==='context-month') && body.endsWith('.')){
       const word=/([\p{L}]+)\.$/u.exec(body)?.[1];
       if(word && monthInfo(word)?.short===false)body=body.slice(0,-1);
     }
@@ -378,20 +393,20 @@ export function restoreShiftedPartialDates(
     if(period){
       const entries=knownPeriods.get(monthPeriodKey(period))??[];
       if(!entries.length)continue;
-      text+=source.slice(pos,match.start);
       const unique=new Set(entries.map(entry=>monthPeriodKey(entry.period!.original)));
       const known=entries.find(entry=>entry.shifted===match.text)??entries[0];
       const value=unique.size===1
         ? (known.shifted===match.text?known.original:formatMonthPeriod(known.period!.original,match))
         : match.text;
       const success=unique.size===1;
-      observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+value.length,restored:success});
-      text+=value;pos=match.end;
+      const span=success?dateMarkerSpan(source,match.start,match.end):match;
+      text+=source.slice(pos,span.start);
+      observe?.({start:span.start,end:span.end,outputStart:text.length,outputEnd:text.length+value.length,restored:success});
+      text+=value;pos=span.end;
       if(success)changed++;else warnings.push('Mehrdeutige verschobene Monatsangabe "'+match.text+'" bitte manuell prüfen.');
       continue;
     }
     if(match.precision!=='day-month' && match.precision!=='ambiguous')continue;
-    text+=source.slice(pos,match.start);
     const dayMonth=String(match.month).padStart(2,'0')+'-'+String(match.day).padStart(2,'0');
     const known=match.precision==='day-month'?knownByDayMonth.get(dayMonth):undefined;
     let originalIso=known?.originalIso??null;
@@ -414,9 +429,11 @@ export function restoreShiftedPartialDates(
       }
       originalIso=best?shiftIsoDay(best.iso,-(offset as number)):null;
     }
+    const span=originalIso?dateMarkerSpan(source,match.start,match.end):match;
+    text+=source.slice(pos,span.start);
     if(originalIso){
       const value=formatPartialLike(originalIso,match);
-      observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+value.length,restored:true});
+      observe?.({start:span.start,end:span.end,outputStart:text.length,outputEnd:text.length+value.length,restored:true});
       text+=value;
       changed++;
     }else{
@@ -425,7 +442,7 @@ export function restoreShiftedPartialDates(
       if(match.precision==='ambiguous')
         warnings.push('Uneindeutige unvollständige Datumsangabe "'+match.text+'" nicht zurückverschoben.');
     }
-    pos=match.end;
+    pos=span.end;
   }
   return {text:text+source.slice(pos),warnings,changed};
 }
