@@ -196,7 +196,8 @@ test('selecting a region with multiple matches offers individual bulk decisions'
 
   const popover=page.getByRole('dialog',{name:'Textauswahl pseudonymisieren'});
   await expect(popover).toContainText('2 Fundstellen in Auswahl');
-  await expect(popover.getByRole('checkbox')).toHaveCount(2);
+  await expect(popover.locator('.selection-bulk-item').getByRole('checkbox')).toHaveCount(2);
+  await expect(popover.getByRole('checkbox',{name:'Dauerhaft merken'})).not.toBeChecked();
   await expect(popover).toContainText('Anna Müller');
   await expect(popover).toContainText('anna@example.org');
   await popover.getByRole('checkbox',{name:/anna@example.org/}).uncheck();
@@ -218,7 +219,7 @@ test('bulk selection accepts reviewed findings independently of other marked tex
   await page.keyboard.up('Shift');
   const popover=page.getByRole('dialog',{name:'Textauswahl pseudonymisieren'});
   await expect(popover.locator('.selection-bulk-item').first()).toBeVisible();
-  const count=await popover.getByRole('checkbox').count();
+  const count=await popover.locator('.selection-bulk-item').getByRole('checkbox').count();
   expect(count).toBeGreaterThanOrEqual(2);
   await popover.getByRole('button',{name:/Ausgewählte pseudonymisieren/}).click();
   await expect(popover).not.toBeVisible();
