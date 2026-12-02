@@ -1,3 +1,5 @@
+import { isClinicalMeasurement } from './clinical-context';
+
 /** General number recognition. The value is replaced, not the unit/currency. */
 export interface NumberHit {start:number;end:number;text:string}
 const NUMERIC = /(?<![\p{L}\p{N}_])[-+−]?(?:\d{1,3}(?:[ .]\d{3})+(?:[,.]\d+)?|\d+(?:[,.]\d+)*)(?!\d)/gu;
@@ -26,6 +28,7 @@ export function scanNumbers(source:string):NumberHit[]{
     // Match the full numeric token before checking its suffix; otherwise
     // regex backtracking could mask only the integer part of a decimal.
     if(!hasValidEnd(source,end))continue;
+    if(isClinicalMeasurement(source,start,end))continue;
     if(start>=2 && /\d[,.]$/u.test(source.slice(start-2,start)))continue;
     if(isListNumber(source,start,end,match[0]))continue;
     // Isolated digits are normally structural or non-identifying.
