@@ -20,16 +20,19 @@ export function makeRule(term:string,kind:Kind):LearnedRule|null {
 
 const DB_NAME='anonymat-learned-rules';
 const STORE='rules';
+const CONSENT_STORE='settings';
+export type MemoryConsent='on'|'off';
 let connection:Promise<IDBDatabase>|null=null;
 function database():Promise<IDBDatabase>{
   if(!connection){
     connection=new Promise<IDBDatabase>((resolve,reject)=>{
       if(typeof indexedDB==='undefined'){reject(new Error('IndexedDB nicht verfügbar'));return;}
-      const request=indexedDB.open(DB_NAME,1);
+      const request=indexedDB.open(DB_NAME,2);
       request.onupgradeneeded=()=>{
         if(!request.result.objectStoreNames.contains(STORE)){
           request.result.createObjectStore(STORE,{keyPath:'key'});
         }
+        if(!request.result.objectStoreNames.contains(CONSENT_STORE))request.result.createObjectStore(CONSENT_STORE);
       };
       request.onsuccess=()=>{
         const db=request.result;
@@ -48,18 +51,19 @@ function database():Promise<IDBDatabase>{
 }
 async function transact<T>(
   mode:IDBTransactionMode,
-  execute:(store:IDBObjectStore,resolve:(value:T)=>void,reject:(reason?:unknown)=>void)=>void
+  execute:(store:IDBObjectStore,resolve:(value:T)=>void,reject:(reason?:unknown)=>void)=>void,
+  storeName=STORE
 ):Promise<T>{
   const db=await database();
   return new Promise<T>((resolve,reject)=>{
-    const tx=db.transaction(STORE,mode);
+    const tx=db.transaction(storeName,mode);
     let value:T;
     let received=false;
     tx.oncomplete=()=>received?resolve(value):reject(new Error('Unvollständige Speicheroperation'));
     tx.onerror=()=>reject(tx.error ?? new Error('Speicheroperation fehlgeschlagen'));
     tx.onabort=()=>reject(tx.error ?? new Error('Speicheroperation abgebrochen'));
     try{
-      execute(tx.objectStore(STORE),next=>{value=next;received=true;},reject);
+      execute(tx.objectStore(storeName),next=>{value=next;received=true;},reject);
     }catch(error){
       try{tx.abort();}catch{/* transaction already inactive */}
       reject(error);
@@ -93,4 +97,19 @@ export async function deleteLearnedRule(key:string):Promise<void>{
 }
 export async function clearLearnedRules():Promise<void>{
   await transact<void>('readwrite',(store,resolve)=>{store.clear();resolve();});
+}
+
+/** Authoritative consent is persisted in the same database as the rules.
+ * localStorage is used only to migrate existing v1 installations. A missing
+ * legacy preference is never interpreted as permission to use stored terms.
+ */
+export async function loadMemoryConsent():Promise<MemoryConsent|null>{
+  return transact<MemoryConsent|null>('readonly',(store,resolve,reject)=>{
+    const request=store.get('consent');
+    request.onsuccess=()=>resolve(request.result==='on'||request.result==='off'?request.result:null);
+    request.onerror=()=>reject(request.error);
+  },CONSENT_STORE);
+}
+export async function saveMemoryConsent(value:MemoryConsent):Promise<void>{
+  await transact<void>('readwrite',(store,resolve)=>{store.put(value,'consent');resolve();},CONSENT_STORE);
 }
