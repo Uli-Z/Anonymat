@@ -54,7 +54,7 @@ for(const [word,month] of [['фев',2],['сен',9],['ноя',11]] as const)
 const left='(?<![\\p{L}\\p{N}])',right='(?![\\p{L}\\p{N}])';
 const scanners=[
   // Approximate dates represent a coarse interval, never an asserted exact day.
-  {kind:'approx-month',re:new RegExp(left+'(?<body>(?:Anfang|Mitte|Ende|early|mid[- ]?|late|début|milieu|mi(?=-)|fin|principios de|mediados de|finales de|начало|середина|конец|в начале|в середине|в конце)(?:\\s+(?:de|du|of))?[-\\s]*[\\p{L}]{3,}(?:\\s+\\d{4})?)'+right,'giu')},
+  {kind:'approx-month',re:new RegExp(left+'(?<body>(?:Anfang|Mitte|Ende|early|mid[- ]?|late|début|milieu|mi(?=-)|fin|principios de|mediados de|finales de|начало|середина|конец|в начале|в середине|в конце)(?:\\s+(?:de|du|of))?[-\\s]*[\\p{L}]{3,}(?:\\s+(?:de\\s+)?\\d{4})?)'+right,'giu')},
   // All patterns require month or day and are excluded if part of a full date.
   {kind:'numeric-day',re:new RegExp(left+'(?<body>\\d{1,2}[./]\\d{1,2}\\.?)'+right,'gu')},
   {kind:'day-text',re:new RegExp(left+'(?<body>\\d{1,2}\\.?\\s+(?:de\\s+)?[\\p{L}]{3,}\\.?)'+right,'giu')},
@@ -87,7 +87,7 @@ function getParsed(
   const base={start,end:start+full.length,text:full,language:'de' as DateLanguage,
     style:'day-first' as PartialStyle,month:0};
   if(kind==='approx-month'){
-    const p=/([\p{L}]{3,})(?:\s+(\d{4}))?$/u.exec(full);
+    const p=/([\p{L}]{3,})(?:\s+(?:de\s+)?(\d{4}))?$/u.exec(full);
     if(!p)return null;
     const prefix=full.slice(0,p.index).trim().toLocaleLowerCase().replace(/[-\s]+$/u,'');
     const language:DateLanguage=/^(anfang|mitte|ende)/u.test(prefix)?'de':
