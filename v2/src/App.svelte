@@ -377,7 +377,7 @@
         isAnalyzing=false;
         workerBusy=false;
       }
-    },150);
+    },500);
     return ()=>window.clearTimeout(timer);
   });
 
@@ -990,7 +990,7 @@
             <strong>{pendingGroups.length} {pendingGroups.length===1?t('Vorschlag ist'):t('Vorschläge sind')} {t('noch ungeprüft')}</strong>
             <p>{t("Orange markierte Angaben stehen weiterhin unverändert im Text und können Personen identifizierbar machen.")}</p>
           </div>
-          <button type="button" class="secondary-button" onclick={reviewIndividually}>{t("Vorschläge prüfen")}</button>
+          <button type="button" class="secondary-button" onclick={() => reviewDialog?.showModal()}>{t("Vorschläge prüfen")}</button>
         </div>
       {/if}
       {#if resultVisible && prepared.warnings.length}
@@ -1051,7 +1051,7 @@
           <div>
             <h3 id="findings-title">{t("Erkannte Angaben")}</h3>
           </div>
-          <div class="findings-dialog-actions"><form method="dialog"><button class="settings-close" type="submit" aria-label={t("Ersetzungen schließen")}>×</button></form></div>
+          <div class="findings-dialog-actions">{#if pendingGroups.length}<button type="button" class="secondary-button" onclick={() => { findingsDialog?.close(); reviewDialog?.showModal(); }}>{t("Vorschläge prüfen")} ({pendingGroups.length})</button>{/if}<form method="dialog"><button class="settings-close" type="submit" aria-label={t("Ersetzungen schließen")}>×</button></form></div>
         </div>
         <div class="findings-body">
           {#if groups.length === 0}
