@@ -1,3 +1,4 @@
+import { isClinicalOrdinaryWord } from './clinical-context';
 import type { Kind } from './detect';
 
 export interface StructuredHit {kind:Kind;start:number;text:string}
@@ -79,7 +80,7 @@ export function scanStructuredPII(text:string):StructuredHit[]{
     const grammatical=/^(?:(?:An|Am|In|Auf|Bei|Unter|Vor|Hinter)\s+(?:der|dem|den)\s+|(?:Der|Die|Das)\s+)/u.exec(match[0]);
     const offset=grammatical?.[0].length??0;
     const value=match[0].slice(offset);
-    if(GENERIC_PLACE_NOUN.test(value) || BARE_STREET_SUFFIX.test(value))continue;
+    if(GENERIC_PLACE_NOUN.test(value) || BARE_STREET_SUFFIX.test(value) || isClinicalOrdinaryWord(value))continue;
     push(/\d{1,4}[a-zA-Z]?(?:[-/]\d{1,4}[a-zA-Z]?)?$/u.test(value)?'ADDRESS':'STREET',match.index+offset,value);
   }
   for(const match of text.matchAll(NAMED_STREET)){
