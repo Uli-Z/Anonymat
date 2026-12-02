@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ChangeDesc } from '@codemirror/state';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { version as appVersion } from '../package.json';
   import { AI_INSTRUCTIONS, clipboardText } from './lib/ai-instructions';
   import { browserLanguages, loadLanguagePreference, resolveLanguage, saveLanguagePreference, translate, translateDiagnostic, type LanguagePreference } from './lib/ui-i18n';
   import MarkedEditor from './components/MarkedEditor.svelte';
@@ -37,6 +38,7 @@
   const detectionKinds = kinds.filter(kind => kind !== 'OTHER');
 
   let source = $state('');
+  let editorGeneration = $state(0);
   let manual = $state<Finding[]>([]);
   let ignoredPlaces = $state<Finding[]>([]);
   let ignoredTerms = $state<string[]>([]);
@@ -67,9 +69,29 @@
   }
   let settingsDialog: HTMLDialogElement | undefined;
   let faqDialog: HTMLDialogElement | undefined;
+  let aboutDialog: HTMLDialogElement | undefined;
+  let resetDialog: HTMLDialogElement | undefined;
+  function requestReset():void{
+    if(!source && !reply && !exportSnapshot)return;
+    quickAction=null;menu=null;
+    resetDialog?.showModal();
+    resetDialog?.querySelector<HTMLButtonElement>('.reset-cancel-button')?.focus();
+  }
+  function confirmReset():void{
+    resetDialog?.close();
+    resetAll();
+  }
+  // Download the original static HTML, never serialize the live DOM or current document.
+  const downloadUrl = new URL(window.location.href);
+  downloadUrl.search = '';
+  downloadUrl.hash = '';
+  const downloadName = `anonymat-${appVersion}.html`;
+  const repositoryUrl = 'https://github.com/Uli-Z/Anonymat';
+  function openAbout():void{quickAction=null;menu=null;aboutDialog?.showModal();}
   let consentDialog: HTMLDialogElement | undefined;
   let reviewDialog: HTMLDialogElement | undefined;
   let consentState = $state<'unknown'|'on'|'off'>('unknown');
+  let memoryReady = $derived(consentState!=='on' || memoryLoadState!=='loading');
   let learnedRules = $state<LearnedRule[]>([]);
   let pendingLearning = $state<LearnedRule[]>([]);
   let copyWarningDialog: HTMLDialogElement | undefined;
@@ -91,13 +113,28 @@
   }
   let reviewPromptHandled = false;
   let reviewPromptTimer: number | undefined;
-  let markedEditor: MarkedEditor | undefined;
+  let markedEditor = $state<MarkedEditor | undefined>(undefined);
   let findingsDialog: HTMLDialogElement | undefined;
   let resultVisible = $state(false);
+  let workflowStep = $state<1|2|3>(1);
+  async function goToStep(step:1|2|3):Promise<void>{
+    if(step!==1 && !resultVisible)return;
+    menu=null;
+    quickAction=null;
+    workflowStep=step;
+    await tick();
+    // Focus the new heading without causing browser/document scrolling.
+    document.getElementById('workflow-heading-'+step)?.focus({preventScroll:true});
+  }
   // General numbers are opt-in: clinical and ordinary numerical content should stay intact by default.
   let enabledKinds = $state<DetectionSettings>({NUMBER:false});
   let analysisVersion = $state(0);
   let isAnalyzing = $state(false);
+  // isAnalyzing also guards stale results during the debounce; only running scans show progress.
+  let scanRunning = $state(false);
+  const ANALYSIS_DEBOUNCE_MS = 500;
+  const PROGRESS_REVEAL_MS = 180;
+  let progressVisible = $state(false);
   let analysisProgress = $state(0);
   let analysisStatus = $state('');
   let analysisError = $state('');
@@ -105,6 +142,13 @@
   let lexiconCounts = $state<{cities:number;cityHomonyms:number;first:number;last:number;streets:number}|null>(null);
   let scanner:Worker|null = null;
   let workerBusy = false;
+  let debounceTimer: number | undefined;
+  let progressTimer: number | undefined;
+  function hideAnalysisProgress():void{
+    window.clearTimeout(progressTimer);
+    scanRunning=false;
+    progressVisible=false;
+  }
   let latestJob = 0;
   let dateOffset = $state(randomDateOffset());
   let numericOrder = $state<NumericDateOrder>('auto');
@@ -311,7 +355,7 @@
     // Do not interrupt typing while CodeMirror is still receiving input.
     reviewPromptTimer=window.setTimeout(()=>{
       if(reviewPromptHandled||isAnalyzing||latestJob!==jobId||!source.trim())return;
-      if(consentDialog?.open||settingsDialog?.open||findingsDialog?.open)return;
+      if(consentDialog?.open||settingsDialog?.open||findingsDialog?.open||aboutDialog?.open||faqDialog?.open||resetDialog?.open)return;
       reviewPromptHandled=true;
       reviewDialog?.showModal();
     },900);
@@ -335,7 +379,7 @@
     manual=[...manual.filter(hit=>!candidates.some(candidate=>spansOverlap(candidate,hit))),...candidates];
     ignoredTerms=ignoredTerms.filter(term=>!terms.has(normalizedKey(term)));
     for(const hit of candidates)recordLearning(hit.text,hit.kind);
-    notice=candidates.length+' '+t(candidates.length===1?'Vorschlag übernommen. Bitte das Ergebnis prüfen.':'Vorschläge übernommen. Bitte das Ergebnis prüfen.');
+    notice=candidates.length+' '+t(candidates.length===1?'Vorschlag übernommen. Bitte den pseudonymisierten Text prüfen.':'Vorschläge übernommen. Bitte den pseudonymisierten Text prüfen.');
   }
   function reviewIndividually():void{
     reviewPromptHandled=true;
@@ -361,6 +405,7 @@
         prepared=data.prepared;
         lastScanMs=data.elapsedMs;
         isAnalyzing=false;
+        hideAnalysisProgress();
         analysisError='';
         analysisProgress=100;
         analysisStatus=t("Analyse abgeschlossen");
@@ -370,6 +415,7 @@
         analysisError=t("Die Analyse ist fehlgeschlagen: ")+data.message;
         analysisStatus=t("Analyse fehlgeschlagen");
         isAnalyzing=false;
+        hideAnalysisProgress();
         workerBusy=false;
       }
     };
@@ -377,6 +423,7 @@
       analysisError=t("Die Hintergrundanalyse ist fehlgeschlagen. Bitte erneut starten.");
       analysisStatus=t("Analyse fehlgeschlagen");
       isAnalyzing=false;
+      hideAnalysisProgress();
       workerBusy=false;
       scanner?.terminate();
       scanner=null;
@@ -395,6 +442,11 @@
       dateOptions:{dateShiftEnabled,offsetDays:dateOffset,numericOrder,defaultReplacementMode:replacementDefault,syntheticSeed}
     };
     void analysisVersion;
+    const ready=memoryReady;
+    window.clearTimeout(debounceTimer);
+    hideAnalysisProgress();
+    // Terminate obsolete in-flight scans immediately. Their output must never be shown.
+    if(workerBusy){scanner?.terminate();scanner=null;workerBusy=false;}
     clearMaskedCopyFeedback();
     // Never reveal an earlier preview after source, rules or settings have changed.
     resultVisible=false;
@@ -403,6 +455,7 @@
       reviewed={findings:[],active:[],pending:[],groups:[]};
       prepared={text:'',mapping:[],dates:[],partialDates:[],warnings:[],reviewSpans:[],replacementSpans:[]};
       isAnalyzing=false;
+      hideAnalysisProgress();
       analysisProgress=0;
       analysisStatus='';
       analysisError='';
@@ -413,12 +466,13 @@
     analysisProgress=5;
     analysisError='';
     analysisStatus=t("Analyse wird vorbereitet");
-    const timer=window.setTimeout(()=>{
-      if(workerBusy){
-        scanner?.terminate();
-        scanner=null;
-        workerBusy=false;
-      }
+    if(!ready)return;
+    debounceTimer=window.setTimeout(()=>{
+      if(request.id!==latestJob)return;
+      scanRunning=true;
+      progressTimer=window.setTimeout(()=>{
+        if(request.id===latestJob && scanRunning)progressVisible=true;
+      },PROGRESS_REVEAL_MS);
       try{
         ensureScanner();
         workerBusy=true;
@@ -427,20 +481,23 @@
         analysisError=t("Hintergrundanalyse nicht verfügbar. Es wurde kein Text freigegeben.");
         analysisStatus=t("Analyse fehlgeschlagen");
         isAnalyzing=false;
+        hideAnalysisProgress();
         workerBusy=false;
       }
-    },500);
-    return ()=>window.clearTimeout(timer);
+    },ANALYSIS_DEBOUNCE_MS);
+    return ()=>{window.clearTimeout(debounceTimer);window.clearTimeout(progressTimer);};
   });
 
   function openResult():void{
     if(isAnalyzing || analysisError || !source.trim())return;
     resultVisible=true;
-    window.requestAnimationFrame(()=>document.getElementById('result-title')?.scrollIntoView({behavior:'smooth',block:'start'}));
+    void goToStep(2);
   }
 
   function cancelAnalysis():void{
     latestJob++;
+    window.clearTimeout(debounceTimer);
+    hideAnalysisProgress();
     scanner?.terminate();
     scanner=null;
     workerBusy=false;
@@ -523,6 +580,7 @@
     ignoredPlaces = remapFindings(ignoredPlaces, changes, next, 'exact');
     source = next;
     resultVisible = false;
+    workflowStep = 1;
     reply = '';
     menu = null;
     quickAction = null;
@@ -807,6 +865,8 @@
 
   function resetAll(): void {
     source = '';
+    // A confirmed new document must not retain the previous editor undo history.
+    editorGeneration++;
     manual = [];
     ignoredPlaces = [];
     ignoredTerms = [];
@@ -822,6 +882,7 @@
     replyNumericOrder = 'auto';
     exportSnapshot = null;
     resultVisible = false;
+    void goToStep(1);
     findingsDialog?.close();
     reviewDialog?.close();
     faqDialog?.close();
@@ -891,7 +952,7 @@
 </script>
 
 <svelte:head>
-  <title>{t('Anonymat 2.0 · Lokale Pseudonymisierung')}</title>
+  <title>Anonymat {appVersion} · {t('Lokale Pseudonymisierung')}</title>
   <meta name="description" content={t('Anonymat 2.0 – Texte lokal pseudonymisieren und wiederherstellen. Offline und ohne Datenübertragung.')} />
 </svelte:head>
 
@@ -948,37 +1009,31 @@
           <path d="m8.5 12 2.3 2.3 4.8-4.8" stroke-linecap="round"/>
         </svg>
       </div>
-      <div>
-        <div class="brand-name">Anonymat</div>
-        <div class="brand-subtitle">{t("Lokal im Browser · ohne Textübertragung")}</div>
-      </div>
+      <h1 class="brand-name">Anonymat</h1>
     </div>
+    {#if import.meta.env.PROD}
+      <a class="app-download topbar-download" href={downloadUrl.href} download={downloadName} aria-label={t("HTML-App herunterladen")} title={t("HTML-App herunterladen")}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+        <span>{t("HTML herunterladen")}</span>
+      </a>
+    {/if}
     <div class="topbar-actions">
       <button class="faq-trigger" type="button" onclick={() => {quickAction=null;menu=null;faqDialog?.showModal();}}>{t("Hilfe & FAQ")}</button>
       <button class="settings-trigger" type="button" onclick={openSettings} aria-label={t("Einstellungen öffnen")}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="4"/></svg>
         <span>{t("Einstellungen")}</span>
       </button>
-      <a class="github-link" href="https://github.com/Uli-Z/Anonymat" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+      <button class="about-trigger" type="button" onclick={openAbout} aria-label={t("Über Anonymat")} title={t("Über Anonymat")}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/></svg>
+        <span>{t("Über Anonymat")}</span>
+      </button>
+      <button class="reset-button" type="button" onclick={requestReset} aria-label={t("Neuer Text")} title={t("Neuer Text")} disabled={!source && !reply && !exportSnapshot}>↺ <span>{t("Neuer Text")}</span></button>
     </div>
   </header>
 
   <main class="main-content">
-    <div class="page-heading">
-      <div>
-        <h1>{t("Texte pseudonymisieren")}</h1>
-      </div>
-      <button class="reset-button" type="button" onclick={resetAll} disabled={!source && !reply}>↺ <span>{t("Neuer Text")}</span></button>
-    </div>
 
-    <div class="step-heading">
-      <div class="step-number">1</div>
-      <div>
-        <h2>{t("Text vorbereiten")}</h2>
-      </div>
-    </div>
-
-    {#if isAnalyzing || analysisError}
+    {#if analysisError || (progressVisible && workflowStep!==1)}
       <section class="analysis-banner" aria-label={t("Analysefortschritt")} role="status">
         <div class="analysis-banner-content">
           <div>
@@ -997,6 +1052,18 @@
       </section>
     {/if}
 
+    <div class="workflow-viewport">
+      <div class="workflow-track" style:transform={'translateY(-'+((workflowStep-1)*100)+'%)'}>
+      <section class="workflow-stage" data-step="1" inert={workflowStep!==1} aria-hidden={workflowStep!==1} aria-labelledby="workflow-heading-1">
+    <div class="step-heading">
+      <div class="step-number">1</div>
+      <div>
+        <h2 id="workflow-heading-1" tabindex="-1">{t("Originaltext bearbeiten")}</h2>
+      </div>
+    </div>
+
+
+
     <div class="editing-workspace">
       <section class="panel editor-panel" aria-labelledby="source-title">
         <div class="panel-heading">
@@ -1011,22 +1078,39 @@
           </div>
           <span class="quiet-count">{source.length.toLocaleString(language==='de'?'de-DE':'en-US')} {t('Zeichen')}</span>
         </div>
+        {#key editorGeneration}
         <MarkedEditor bind:this={markedEditor} language={language} value={source} marks={editorMarks} onChange={onSourceChange} onSelect={onSelect} onHit={onHit} onViewportChange={onEditorViewportChange} />
-        <div class="editor-actions">
+        {/key}
+        <div class="editor-actions source-actions">
           <button type="button" class="secondary-button" onclick={() => { quickAction=null; menu=null; if(pendingGroups.length)reviewDialog?.showModal();else findingsDialog?.showModal(); }}>
             {#if pendingGroups.length}{t('Vorschläge prüfen')} ({pendingGroups.length}){:else}{t('Ersetzungen anzeigen')} ({groups.length}){/if}
           </button>
-          <button type="button" class="primary-button" onclick={openResult} disabled={!source.trim() || isAnalyzing || !!analysisError}>
-            {t("Ergebnis prüfen")} <span aria-hidden="true">↓</span>
-          </button>
+          <div class="analysis-next" class:analyzing={progressVisible} class:pending-analysis={isAnalyzing}>
+            <button type="button" class="primary-button analysis-next-button" onclick={openResult} disabled={!source.trim() || isAnalyzing || !!analysisError} aria-busy={isAnalyzing} title={isAnalyzing?t(analysisStatus):undefined}>
+              {#if progressVisible}
+                <span class="analysis-next-fill" aria-hidden="true" style:width={analysisProgress+'%'}></span>
+              {/if}
+              <span class="analysis-next-label">{t("Pseudonymisierten Text prüfen")}</span>
+              <span class="analysis-next-arrow" aria-hidden="true">↓</span>
+            </button>
+            {#if isAnalyzing}
+              <button type="button" class="analysis-next-cancel" onclick={cancelAnalysis} aria-label={t("Abbrechen")} title={t("Abbrechen")}>×</button>
+              {#if progressVisible}
+              <progress class="analysis-next-progress" value={analysisProgress} max="100" aria-label={t("Analysefortschritt")}></progress>
+              <span class="analysis-next-status" role="status">{t(analysisStatus)}</span>
+              {/if}
+            {/if}
+          </div>
         </div>
       </section>
     </div>
 
+      </section>
+      <section class="workflow-stage" data-step="2" inert={workflowStep!==2} aria-hidden={workflowStep!==2} aria-labelledby="workflow-heading-2">
     <div class="step-heading second-step">
       <div class="step-number">2</div>
       <div>
-        <h2>{t("Ergebnis prüfen")}</h2>
+        <h2 id="workflow-heading-2" tabindex="-1">{t("Pseudonymisierten Text prüfen")}</h2>
       </div>
     </div>
 
@@ -1070,6 +1154,7 @@
           <span class="preview-empty">{t("Hier erscheint die Vorschau mit den ersetzten Angaben.")}</span>
         {/if}
       </div>
+      <div class="result-notices">
       {#if resultVisible && !isAnalyzing && !analysisError && source.trim()}
         <label class="ai-copy-option">
           <input type="checkbox" bind:checked={includeAIInstructions}/>
@@ -1097,12 +1182,18 @@
       {#if resultVisible && source.trim() && !isAnalyzing && !analysisError && prepared.mapping.length === 0 && prepared.dates.length === 0 && prepared.partialDates.length === 0}
         <div class="inline-warning">{t("Es sind keine Angaben markiert. Bitte prüfe den Originaltext, bevor du ihn weitergibst.")}</div>
       {/if}
+      </div>
+      <div class="editor-actions">
+        <button type="button" class="secondary-button" onclick={()=>goToStep(1)}>↑ {t("Originaltext bearbeiten")}</button>
+        <button type="button" class="primary-button" onclick={()=>goToStep(3)} disabled={!resultVisible || isAnalyzing || !!analysisError}>{t("KI-Antwort einfügen")} ↓</button>
+      </div>
     </section>
-
+      </section>
+      <section class="workflow-stage" data-step="3" inert={workflowStep!==3} aria-hidden={workflowStep!==3} aria-labelledby="workflow-heading-3">
     <div class="step-heading third-step">
       <div class="step-number">3</div>
       <div>
-        <h2>{t("KI-Ergebnis zurückübersetzen")}</h2>
+        <h2 id="workflow-heading-3" tabindex="-1">{t("KI-Antwort zurückübersetzen")}</h2>
       </div>
     </div>
 
@@ -1138,7 +1229,7 @@
         {#if reply.trim() && restored.unknown.length}
           <div class="inline-warning" role="alert">
             {t('Unbekannte Tokens:')} {restored.unknown.join(', ')}.
-            {t('Bitte das Ergebnis prüfen.')}
+            {t('Bitte den wiederhergestellten Text prüfen.')}
           </div>
         {/if}
         {#if reply.trim() && restored.missing.length}
@@ -1150,10 +1241,17 @@
       </section>
     </div>
 
-    {#if notice}<div class="toast" role="status">{t(notice)}</div>{/if}
+    <div class="editor-actions workflow-restore-actions">
+      <button type="button" class="secondary-button" onclick={()=>goToStep(2)}>↑ {t("Zum pseudonymisierten Text")}</button>
+      <button type="button" class="secondary-button" onclick={()=>goToStep(1)}>{t("Originaltext bearbeiten")}</button>
+    </div>
+      </section>
+      </div>
+    </div>
+    {#if notice}<div class="toast workflow-toast" role="status">{t(notice)}</div>{/if}
   </main>
 
-  <footer class="site-footer"><span>Anonymat 2.1.0 · Open Source</span><span>{t("Automatische Erkennung ist nicht vollständig – vor Weitergabe prüfen.")}</span></footer>
+  <footer class="site-footer"><span>Anonymat {appVersion} · Open Source</span><span>{t("Automatische Erkennung ist nicht vollständig – vor Weitergabe prüfen.")}</span></footer>
 
       <dialog class="findings-dialog" bind:this={findingsDialog} aria-labelledby="findings-title">
         <div class="panel-heading">
@@ -1291,6 +1389,53 @@
       <button type="button" class="secondary-button" disabled={learningBusy} onclick={() => {void enableMemory(false);}}>{t("Nur diesen Text")}</button>
       <button type="button" class="primary-button" disabled={learningBusy} onclick={() => {void enableMemory(true);}}>{learningBusy?t("Wird gespeichert…"):t("Lokales Gedächtnis aktivieren")}</button>
     </div>
+  </dialog>
+
+  <dialog class="reset-dialog" bind:this={resetDialog} aria-labelledby="reset-title" aria-describedby="reset-description">
+    <div class="settings-header">
+      <div><h2 id="reset-title">{t("Neuen Text beginnen?")}</h2></div>
+      <form method="dialog"><button type="submit" class="settings-close" aria-label={t("Abbrechen")}>×</button></form>
+    </div>
+    <div class="settings-body reset-dialog-body">
+      <p id="reset-description">{t("Der aktuelle Originaltext, alle Markierungen, Ersetzungen und die KI-Antwort werden verworfen. Eine spätere Rückübersetzung dieses Textes ist danach nicht mehr möglich. Dieser Vorgang kann nicht rückgängig gemacht werden.")}</p>
+      <p>{t("Dauerhaft gelernte Begriffe und gespeicherte Voreinstellungen bleiben erhalten.")}</p>
+    </div>
+    <div class="review-actions">
+      <form method="dialog"><button type="submit" class="secondary-button reset-cancel-button">{t("Abbrechen")}</button></form>
+      <button type="button" class="reset-confirm-button" onclick={confirmReset}>{t("Verwerfen und neu beginnen")}</button>
+    </div>
+  </dialog>
+
+  <dialog class="about-dialog" bind:this={aboutDialog} aria-labelledby="about-title">
+    <div class="settings-header">
+      <div><h2 id="about-title">{t("Über Anonymat")}</h2><p>Version {appVersion} · Open Source</p></div>
+      <form method="dialog"><button type="submit" class="settings-close" aria-label={t("Info schließen")}>×</button></form>
+    </div>
+    <div class="settings-body faq-body">
+      <section>
+        <h3>{t("Projekt & Lizenz")}</h3>
+        <p>{t("Anonymat ist ein frei verfügbares, quelloffenes Hilfsmittel zur lokalen Pseudonymisierung. Es benötigt keine Installation und funktioniert als HTML-Datei auch offline.")}</p>
+        <div class="about-links">
+          <a href={repositoryUrl} target="_blank" rel="noopener noreferrer">GitHub · {t("Projekt & Quellcode")} ↗</a>
+          <a href={repositoryUrl+'/releases'} target="_blank" rel="noopener noreferrer">{t("Versionen & Downloads")} ↗</a>
+          <a href={repositoryUrl+'/blob/main/LICENSE'} target="_blank" rel="noopener noreferrer">GPL-3.0 ↗</a>
+          <a href={repositoryUrl+'/issues'} target="_blank" rel="noopener noreferrer">{t("Fehler melden")} ↗</a>
+        </div>
+      </section>
+      <section>
+        <h3>{t("Haftung & Verantwortung")}</h3>
+        <p>{t("Die Software wird ohne Gewährleistung für Richtigkeit, Vollständigkeit oder Eignung für einen bestimmten Zweck bereitgestellt. Eine Haftung wird im gesetzlich zulässigen Umfang ausgeschlossen.")}</p>
+        <p>{t("Pseudonymisierung ist keine garantierte Anonymisierung. Prüfe den gesamten Ergebnistext vor jeder Weitergabe. Du bist selbst für den rechtmäßigen Umgang mit personenbezogenen Daten und die Auswahl externer Dienste verantwortlich.")}</p>
+      </section>
+      <section>
+        <h3>{t("Datenschutz & Offline-Nutzung")}</h3>
+        <p>{t("Deine Texte und Zuordnungen werden lokal verarbeitet und nicht an einen Server gesendet. Der HTML-Download enthält ausschließlich die Programmdatei, keine Eingaben, Ersetzungen oder gespeicherten Begriffe.")}</p>
+        {#if import.meta.env.PROD}
+          <a class="app-download about-download" href={downloadUrl.href} download={downloadName}>{t("HTML-App herunterladen")} · {appVersion}</a>
+        {/if}
+      </section>
+    </div>
+    <div class="settings-footer"><form method="dialog"><button type="submit" class="primary-button">{t("Schließen")}</button></form></div>
   </dialog>
 
   <dialog class="faq-dialog" bind:this={faqDialog} aria-labelledby="faq-title">
