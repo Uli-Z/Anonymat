@@ -77,8 +77,8 @@
   let markedEditor: MarkedEditor | undefined;
   let findingsDialog: HTMLDialogElement | undefined;
   let resultVisible = $state(false);
-  // Numbers are enabled by default in the UI; settings persist across texts.
-  let enabledKinds = $state<DetectionSettings>({NUMBER:true});
+  // General numbers are opt-in: clinical and ordinary numerical content should stay intact by default.
+  let enabledKinds = $state<DetectionSettings>({NUMBER:false});
   let analysisVersion = $state(0);
   let isAnalyzing = $state(false);
   let analysisProgress = $state(0);
@@ -182,7 +182,7 @@
       if(detectionPreference){
         const saved:unknown=JSON.parse(detectionPreference);
         if(saved && typeof saved==='object' && !Array.isArray(saved)){
-          const next:DetectionSettings={NUMBER:true};
+          const next:DetectionSettings={NUMBER:false};
           for(const kind of kinds){
             const value=(saved as Record<string,unknown>)[kind];
             if(typeof value==='boolean')next[kind]=value;
@@ -927,7 +927,7 @@
         </div>
         <MarkedEditor bind:this={markedEditor} language={language} value={source} marks={editorMarks} onChange={onSourceChange} onSelect={onSelect} onHit={onHit} onViewportChange={onEditorViewportChange} />
         <div class="editor-actions">
-          <button type="button" class="secondary-button" onclick={() => { quickAction=null; menu=null; findingsDialog?.showModal(); }}>
+          <button type="button" class="secondary-button" onclick={() => { quickAction=null; menu=null; if(pendingGroups.length)reviewDialog?.showModal();else findingsDialog?.showModal(); }}>
             {#if pendingGroups.length}{t('Vorschläge prüfen')} ({pendingGroups.length}){:else}{t('Ersetzungen anzeigen')} ({groups.length}){/if}
           </button>
           <button type="button" class="primary-button" onclick={openResult} disabled={!source.trim() || isAnalyzing || !!analysisError}>
@@ -1026,12 +1026,17 @@
         {#if reply.trim() && (inverseDates.warnings.length || inversePartial.warnings.length)}
           <div class="inline-warning">{[...inversePartial.warnings,...inverseDates.warnings].map(message=>translateDiagnostic(language,message)).join(' ')}</div>
         {/if}
-        {#if reply.trim() && (restored.missing.length || restored.unknown.length)}
-          <div class="inline-warning">
-            {#if restored.missing.length}{t('Nicht wiedergefunden:')} {restored.missing.join(', ')}. {/if}
-            {#if restored.unknown.length}{t('Unbekannte Tokens:')} {restored.unknown.join(', ')}.{/if}
+        {#if reply.trim() && restored.unknown.length}
+          <div class="inline-warning" role="alert">
+            {t('Unbekannte Tokens:')} {restored.unknown.join(', ')}.
             {t('Bitte das Ergebnis prüfen.')}
           </div>
+        {/if}
+        {#if reply.trim() && restored.missing.length}
+          <details class="settings-details">
+            <summary>{t('Nicht wiedergefunden:')} {restored.missing.length}</summary>
+            <p>{restored.missing.join(', ')}</p>
+          </details>
         {/if}
       </section>
     </div>
