@@ -1139,6 +1139,7 @@
               <p>{t("Markiere Textstellen direkt im Originaltext.")}</p>
             </div>
           {:else}
+            <label class="remember-selection"><input type="checkbox" checked={rememberSelection} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}</span></label>
             <div class="list-caption">{active.length} {t('von')} {findings.length} {t('Textstellen aktiv')} · {groups.length} {t('unterschiedliche Begriffe')}</div>
             <div class="findings-list">
               {#each groups as group (group.key)}
@@ -1535,6 +1536,9 @@
       </select>
       <div class="hit-actions">
         <label class="remember-selection"><input type="checkbox" checked={rememberSelection} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}</span></label>
+        {#if isActive(selectedHit) && !selectedLearnedRule}
+          <button type="button" onclick={()=>{chooseRememberSelection(true);recordLearning(selectedHit!.text,selectedHit!.kind);menu=null;}}>{t("Diesen Begriff dauerhaft speichern")}</button>
+        {/if}
         {#if !isActive(selectedHit)}
           <p class="hit-status hit-status-review">{t("Vorschlag – noch nicht pseudonymisiert")}</p>
           <button type="button" onclick={() => restoreOne(selectedHit!)}>{t("Vorschlag übernehmen")}</button>
