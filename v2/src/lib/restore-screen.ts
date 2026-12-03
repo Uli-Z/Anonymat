@@ -4,8 +4,10 @@ import {scanPartialDates} from './partial-dates';
 import type {DetectionSettings} from './detect-types';
 import type {LearnedRule} from './learned-rules';
 import type {RestorationSpan} from './restoration-spans';
+import {markedExpressions,type MarkerStyle} from './date-markers';
+import {monthPeriod,monthPeriodKey} from './partial-dates';
 
-export function screenRestoration(text:string,restored:readonly RestorationSpan[],issues:readonly RestorationSpan[],numericOrder:NumericDateOrder,enabled:DetectionSettings={},learned:readonly LearnedRule[]=[]):RestorationSpan[]{
+export function screenRestoration(text:string,restored:readonly RestorationSpan[],issues:readonly RestorationSpan[],numericOrder:NumericDateOrder,enabled:DetectionSettings={},learned:readonly LearnedRule[]=[],original?:string,markerStyle:MarkerStyle='square'):RestorationSpan[]{
   const sorted=[...restored].sort((a,b)=>a.start-b.start);
   function covered(span:RestorationSpan):boolean{
     let pos=span.start,matched=false;
@@ -26,11 +28,24 @@ export function screenRestoration(text:string,restored:readonly RestorationSpan[
     }
     return false;
   }
+  // Compare with the original snapshot, not with the subsequently edited draft.
+  const norm=(value:string)=>value.normalize('NFC').toLocaleLowerCase().replace(/\s+/gu,' ').trim();
+  const originalHits=original===undefined?[]:scanDocument(original,[],numericOrder,true,learned);
+  const known=new Set(originalHits.map(hit=>norm(hit.text)));
+  const originalFull=new Set(original===undefined?[]:scanDates(original,{numericOrder}).matches.map(hit=>hit.iso));
+  const partialKey=(hit:ReturnType<typeof scanPartialDates>[number])=>{
+    const period=monthPeriod(hit);
+    return period?monthPeriodKey(period):[hit.precision,hit.year??'*',hit.month,hit.day??'*'].join(':');
+  };
+  const originalPartial=new Set(original===undefined?[]:scanPartialDates(original,{numericOrder,sensitiveReview:true}).map(partialKey));
+  const originalMarkers=new Set(original===undefined?[]:markedExpressions(original,markerStyle).map(hit=>hit.text));
   const candidates:RestorationSpan[]=[
     ...issues,
-    ...scanDocument(text,[],numericOrder,enabled.CITY!==false,learned,enabled.NUMBER===true,enabled.smallIntegerLimit).filter(hit=>enabled[hit.kind]!==false),
+    ...scanDocument(text,[],numericOrder,true,learned,enabled.NUMBER===true,enabled.smallIntegerLimit).filter(hit=>!known.has(norm(hit.text)) && (hit.kind!=='DATE'||!scanDates(hit.text,{numericOrder}).matches.some(date=>originalFull.has(date.iso))&&!scanPartialDates(hit.text,{numericOrder,sensitiveReview:true}).some(date=>originalPartial.has(partialKey(date))))),
     ...scanDates(text,{numericOrder}).issues,
-    ...scanPartialDates(text,{numericOrder}).filter(hit=>hit.precision==='ambiguous'),
+    ...scanDates(text,{numericOrder}).matches.filter(hit=>!originalFull.has(hit.iso)),
+    ...scanPartialDates(text,{numericOrder,markerStyle,sensitiveReview:true}).filter(hit=>!originalPartial.has(partialKey(hit))),
+    ...(original===undefined?[]:markedExpressions(text,markerStyle).filter(hit=>!originalMarkers.has(hit.text))),
   ];
   // Catch altered conventional placeholders even if the AI has changed case,
   // spacing or separator. No guessed restoration is attempted.

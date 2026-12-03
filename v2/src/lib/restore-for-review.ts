@@ -1,9 +1,10 @@
 import {restoreShiftedDates,type NumericDateOrder} from './dates';
 import {restoreShiftedPartialDates,type ShiftedPartial} from './partial-dates';
 import {restoreText,type MappingEntry} from './replace';
+import type {MarkerStyle} from './date-markers';
 import {collectStage,type RestorationSpan,type RestorationEdit} from './restoration-spans';
 
-export function restoreForReview(reply:string,mapping:readonly MappingEntry[],shiftedDates:readonly string[],partialDates:readonly ShiftedPartial[],offset:number,numericOrder:NumericDateOrder,requireDerivedMarkers=false){
+export function restoreForReview(reply:string,mapping:readonly MappingEntry[],shiftedDates:readonly string[],partialDates:readonly ShiftedPartial[],offset:number,numericOrder:NumericDateOrder,requireDerivedMarkers=false,markerStyle:MarkerStyle='square'){
   let restoredSpans:RestorationSpan[]=[],issueSpans:RestorationSpan[]=[];
   let edits:RestorationEdit[]=[];
   const collect=(text:string)=>{
@@ -14,8 +15,8 @@ export function restoreForReview(reply:string,mapping:readonly MappingEntry[],sh
   // Both scanners read the original reply. A restored partial date adjacent to
   // a year must not become a fresh full-date candidate and shift twice.
   const partialEdits:RestorationEdit[]=[],fullEdits:RestorationEdit[]=[];
-  const partial=restoreShiftedPartialDates(reply,partialDates,{numericOrder,offsetDays:offset,shiftedFullDates:shiftedDates,requireDerivedMarkers},edit=>partialEdits.push(edit));
-  const full=restoreShiftedDates(reply,shiftedDates,offset,{numericOrder,requireDerivedMarkers,
+  const partial=restoreShiftedPartialDates(reply,partialDates,{numericOrder,offsetDays:offset,shiftedFullDates:shiftedDates,requireDerivedMarkers,markerStyle},edit=>partialEdits.push(edit));
+  const full=restoreShiftedDates(reply,shiftedDates,offset,{numericOrder,requireDerivedMarkers,markerStyle,
     restoreDerivedDates:requireDerivedMarkers?partialDates.some(entry=>!entry.period):partialDates.length>0},edit=>fullEdits.push(edit));
   const replacements=[
     ...fullEdits.map(edit=>({edit,value:full.text.slice(edit.outputStart,edit.outputEnd),priority:0})),
