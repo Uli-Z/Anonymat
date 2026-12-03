@@ -1,5 +1,5 @@
 import {resolveNumericDateOrder} from './date-locale';
-import {markShiftedDate} from './date-markers';
+import {markShiftedDate,wrapMarker,type MarkerStyle} from './date-markers';
 import type { RestorationObserver } from './restoration-spans';
 import { parseDate, scanDates, shiftIsoDay, calendarDayDifference, formatLike, WEEKDAYS, SHORT_WEEKDAYS, type NumericDateOrder, type DateReplacement } from './dates';
 import type { Finding, Kind } from './detect';
@@ -16,6 +16,8 @@ export interface MappingEntry {
   kind: Kind;
   /** Surrogate may legitimately appear adjacent to a hyphen in a compound. */
   hyphenComponent?:boolean;
+  /** Explicitly rendered token, even in bracket-free presentation. */
+  opaque?:boolean;
 }
 export interface MaskedResult {
   text: string;
@@ -261,9 +263,11 @@ export function restoreText(input:string,mapping:readonly MappingEntry[],observe
   const unknown:string[]=[];
   // Match all surrogates in one pass, longest first. Never rewrite text that
   // has already been restored, and avoid matching a name inside a longer word.
-  const hyphenSurrogates=new Set(mapping.filter(entry=>entry.hyphenComponent).map(entry=>entry.token));
+  const hyphenSurrogates=new Set(mapping.filter(entry=>entry.hyphenComponent||entry.opaque).map(entry=>entry.token));
+  const opaque=new Set(mapping.filter(entry=>entry.opaque&&/^[^\p{L}\p{N}_]/u.test(entry.token)).map(entry=>entry.token));
+  const bareOpaque=new Set(mapping.filter(entry=>entry.opaque&&/^[A-Z][A-Z0-9_]*$/u.test(entry.token)).map(entry=>entry.token));
   const alternatives=[...lookup.keys()].sort((a,b)=>b.length-a.length).map(value=>
-    value.startsWith('[')?escapeRegex(value):
+    value.startsWith('[')||opaque.has(value)?escapeRegex(value):bareOpaque.has(value)?'(?<![\\p{L}\\p{N}\\p{M}_])'+escapeRegex(value)+'(?![\\p{L}\\p{N}\\p{M}_])':
       (hyphenSurrogates.has(value)?'(?<![\\p{L}\\p{N}\\p{M}])':'(?<![\\p{L}\\p{N}\\p{M}-])')+escapeRegex(value)+
       (hyphenSurrogates.has(value)?'(?![\\p{L}\\p{N}\\p{M}])':'(?![\\p{L}\\p{N}\\p{M}-])')
   );
@@ -332,4 +336,41 @@ export function splitForPreview(
   }
   addPlain(pos,value.length);
   return parts;
+}
+
+/** Re-render only the recorded replacement spans; original punctuation and review offsets survive.
+ * Generated identifiers remain unique even in the optional bare format.
+ * Realistic names remain unwrapped (their spelling is already the reversible surrogate).
+ */
+export function presentMarkers(result:MaskedResult,style:MarkerStyle,source:string):MaskedResult{
+  if(style==='square')return result;
+  const tokens=new Map<string,string>();
+  const occupied=new Set(result.mapping.filter(entry=>!entry.token.startsWith('[')).map(entry=>entry.token));
+  for(const entry of result.mapping){
+    if(!/^\[[A-Z][A-Z0-9_]{2,63}\]$/.test(entry.token))continue;
+    const body=entry.token.slice(1,-1);
+    let next=wrapMarker(body,style),n=1;
+    while(source.includes(next)||occupied.has(next))next=wrapMarker(body+'_P'+n++,style);
+    tokens.set(entry.token,next);occupied.add(next);
+  }
+  let text='',pos=0,delta=0;
+  const replacementSpans:ReplacementSpan[]=[];
+  const edits:{end:number;delta:number}[]=[];
+  for(const span of result.replacementSpans){
+    text+=result.text.slice(pos,span.start);
+    const value=span.mode==='token'?tokens.get(span.text)??span.text:
+      span.mode==='shift-date'?wrapMarker(span.text.startsWith('[')&&span.text.endsWith(']')?span.text.slice(1,-1):span.text,style):span.text;
+    const start=text.length;
+    text+=value;pos=span.end;
+    replacementSpans.push({...span,start,end:text.length,text:value});
+    delta+=value.length-span.text.length;edits.push({end:span.end,delta});
+  }
+  text+=result.text.slice(pos);
+  let index=0,shift=0;
+  const reviewSpans=result.reviewSpans.map(span=>{
+    while(index<edits.length&&edits[index].end<=span.start)shift=edits[index++].delta;
+    return {...span,start:span.start+shift,end:span.end+shift};
+  });
+  const mapping=result.mapping.map(entry=>tokens.has(entry.token)?{...entry,token:tokens.get(entry.token)!,opaque:true}:entry);
+  return {...result,text,replacementSpans,reviewSpans,mapping};
 }

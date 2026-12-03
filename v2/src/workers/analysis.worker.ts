@@ -15,7 +15,7 @@ self.addEventListener('message',(event:MessageEvent<WorkerRequest>)=>{
   if(!request)return;
   try{
     if(request.type==='screen-restoration'){
-      send({type:'screen-result',id:request.id,spans:screenRestoration(request.text,request.restored,request.issues,request.numericOrder,request.enabledKinds,request.learned)});
+      send({type:'screen-result',id:request.id,spans:screenRestoration(request.text,request.restored,request.issues,request.numericOrder,request.enabledKinds,request.learned,request.original,request.markerStyle)});
       return;
     }
     const result=analyze(request,(stage,completed)=>send({type:'stage',id:request.id,stage,completed}));

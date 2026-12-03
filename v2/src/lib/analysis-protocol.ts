@@ -5,6 +5,7 @@ import type { MaskedResult, DateMaskOptions } from './replace';
 import type { ReplacementRule } from './replacement-strategies';
 import type { LearnedRule } from './learned-rules';
 import type { DetectionSettings } from './detect-types';
+import type {MarkerStyle} from './date-markers';
 export interface AnalysisRequest {
   type:'analyze';
   id:number;
@@ -24,7 +25,7 @@ import type { RestorationSpan } from './restoration-spans';
 export interface RestoreScreenRequest {
   type:'screen-restoration';id:number;text:string;
   restored:RestorationSpan[];issues:RestorationSpan[];
-  numericOrder:NumericDateOrder;enabledKinds:DetectionSettings;learned?:LearnedRule[];
+  numericOrder:NumericDateOrder;enabledKinds:DetectionSettings;learned?:LearnedRule[];original?:string;markerStyle?:MarkerStyle;
 }
 export type WorkerRequest=AnalysisRequest|RestoreScreenRequest;
 export type AnalysisMessage =
