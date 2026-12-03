@@ -35,7 +35,7 @@ Use the [web app](https://uli-z.github.io/Anonymat/) or download the standalone 
 
 > **Pseudonymization is not anonymization.** Automatic detection may miss personal information or produce incorrect matches, and people may remain identifiable from context. Always review the entire output before sharing it with any external service.
 
-Anonymat does not transmit entered text or replacement mappings to a server. Full documents and mappings remain in the browser session. Optional remembered terms are saved in your browser profile with your consent and can be deleted.
+Anonymat does not transmit entered text or replacement mappings to a server. The optional manual update check in the alpha version queries public GitHub release metadata only when requested. Full documents and mappings remain in the browser session. Optional remembered terms are saved in your browser profile with your consent and can be deleted.
 
 Using Anonymat does not automatically make an external processing workflow compliant with data-protection requirements. Restoration can also be incomplete if an external tool changes replacement values.
 

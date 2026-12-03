@@ -2,7 +2,7 @@ name: Publish alpha release
 
 on:
   push:
-    branches: [release/2.1.0-alpha.5]
+    branches: [release/2.1.0-alpha.6]
     paths:
       - .github/workflows/release-alpha.yml
       - RELEASE_NOTES.md
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: anonymat-alpha-2.1.0-alpha.5
+  group: anonymat-alpha-2.1.0-alpha.6
   cancel-in-progress: true
 
 permissions:
@@ -23,10 +23,10 @@ jobs:
   publish:
     # Only the trusted, same-repository release branch can publish.
     if: >-
-      github.ref == 'refs/heads/release/2.1.0-alpha.5' ||
+      github.ref == 'refs/heads/release/2.1.0-alpha.6' ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
-       github.event.pull_request.head.ref == 'release/2.1.0-alpha.5')
+       github.event.pull_request.head.ref == 'release/2.1.0-alpha.6')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,22 +42,27 @@ jobs:
         run: npm install --global npm@11.21.3 --no-audit --no-fund
       - name: Verify npm version
         run: npm --version
+      - name: Verify bundled dictionary build
+        working-directory: v2
+        run: |
+          npm install --no-audit --no-fund
+          npm run verify
+          npm run test:e2e
       - name: Generate full offline dictionaries
         working-directory: v2
         run: |
           python3 scripts/generate-city-lexicon.py
           python3 scripts/generate-ambiguity-lexicon.py
           python3 scripts/generate-person-street-lexica.py
-      - name: Verify release build
+      - name: Verify release build with full dictionaries
         working-directory: v2
         run: |
-          npm install --no-audit --no-fund
           npm run verify
           npm run test:e2e
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: alpha-5-browser-diagnostics
+          name: alpha-6-browser-diagnostics
           path: v2/test-results/
           if-no-files-found: ignore
       - name: Publish alpha single-file HTML
@@ -66,16 +71,17 @@ jobs:
         run: |
           set -euo pipefail
           RELEASE_SHA=$(git rev-parse HEAD)
-          BRANCH_SHA=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/2.1.0-alpha.5" --jq .object.sha)
+          BRANCH_SHA=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/2.1.0-alpha.6" --jq .object.sha)
           [[ "$RELEASE_SHA" == "$BRANCH_SHA" ]] || { echo "Superseded build; refusing to publish"; exit 1; }
           VERSION=$(node -p "require('./v2/package.json').version")
-          [[ "$VERSION" == "2.1.0-alpha.5" ]] || { echo "Unexpected alpha version"; exit 1; }
+          [[ "$VERSION" == "2.1.0-alpha.6" ]] || { echo "Unexpected alpha version"; exit 1; }
           cp v2/dist/index.html "anonymat-$VERSION.html"
+          sha256sum "anonymat-$VERSION.html" > "anonymat-$VERSION.html.sha256"
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             echo "Release already exists; no changes made."
             exit 0
           fi
-          gh release create "v$VERSION" "anonymat-$VERSION.html" \
+          gh release create "v$VERSION" "anonymat-$VERSION.html" "anonymat-$VERSION.html.sha256" \
             --target "$RELEASE_SHA" \
             --title "Anonymat $VERSION" \
             --notes-file RELEASE_NOTES.md \
