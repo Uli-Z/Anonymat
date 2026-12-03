@@ -85,15 +85,34 @@ h1{font-size:clamp(23px,2.5vw,32px);letter-spacing:-1px;line-height:1.18;margin:
   text-decoration-thickness:2px;text-underline-offset:4px}
 .marked-editor .cm-anonymat-hit:hover{filter:brightness(.95)}
 .muted-finding .finding-value{color:#939eaa;text-decoration:line-through}
-.hit-popover{position:fixed;z-index:9000;min-width:245px;width:min(300px,calc(100vw - 24px));padding:13px;background:white;border:1px solid #dce5eb;border-radius:12px;box-shadow:0 14px 45px rgba(20,40,55,.2)}
-.hit-popover-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
-.hit-popover-title{font-size:13px;font-weight:700;overflow-wrap:anywhere;max-height:65px;overflow:auto}
-.hit-close{background:transparent;border:0;color:#758798;font-size:22px;padding:0 4px;line-height:1}
-.hit-type-label{font-size:11px;color:#65788b;display:block;margin-bottom:5px}
-.hit-type-select{border:1px solid #dce5eb;border-radius:7px;background:#f9fbfc;padding:8px 10px;width:100%;font-size:12px;color:#253548}
-.hit-actions{border-top:1px solid #edf1f5;margin-top:11px;padding-top:6px;display:flex;flex-direction:column}
-.hit-actions button{border:none;background:white;text-align:left;border-radius:6px;padding:9px 6px;font-size:12px;color:#334c60}
-.hit-actions button:hover{background:#eef5f5;color:#0c6870}
+.hit-popover{
+  position:fixed;top:var(--hit-top);z-index:9000;width:min(320px,calc(100vw - 24px));
+  max-height:calc(100dvh - var(--hit-top) - 12px);overflow-y:auto;padding:14px;
+  background:#fff;border:1px solid #dce5eb;border-radius:12px;box-shadow:0 14px 45px rgba(20,40,55,.2)
+}
+.hit-popover-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.hit-popover-title{font-size:15px;font-weight:700;overflow-wrap:anywhere;max-height:65px;overflow:auto}
+.hit-close{flex:none;background:transparent;border:0;border-radius:6px;color:#52697a;width:32px;height:32px;font-size:22px;line-height:1}
+.hit-close:hover{background:#eef5f5}
+.hit-section{display:grid;gap:7px;margin-top:10px}
+.hit-section+.hit-section{border-top:1px solid #edf1f5;padding-top:10px}
+.hit-field,.marker-style-control{display:grid;gap:4px;min-width:0;font-size:12px;font-weight:650;color:#425b6b}
+.menu-input{
+  width:100%;min-width:0;min-height:36px;border:1px solid #d6e1e7;border-radius:8px;background:#f9fbfc;
+  padding:7px 10px;font-size:13px;font-weight:500;color:#253548
+}
+.menu-input:not(:disabled):hover{border-color:#8eb9bd}
+.menu-input:focus-visible,.hit-actions button:focus-visible,.hit-close:focus-visible{outline:2px solid #247a82;outline-offset:2px}
+.hit-actions{gap:4px}
+.hit-actions button{
+  border:none;background:transparent;text-align:left;border-radius:7px;padding:8px 10px;min-height:34px;
+  font-size:13px;line-height:1.35;color:#334c60
+}
+.hit-actions button:not(:disabled):hover{background:#eef5f5;color:#0c6870}
+.hit-actions button:disabled,.menu-input:disabled{opacity:.55;cursor:default}
+.hit-actions .hit-primary-action{background:#e5f4f3;color:#0c6870;font-weight:700}
+.hit-actions .hit-delete-action{color:#793746}
+.hit-actions .hit-delete-action:hover{background:#fff3f4;color:#793746}
 .excluded-terms{border-top:1px solid #edf1f5;padding:12px 18px}
 .excluded-terms h4{margin:0 0 9px;font-size:11px;color:#65788b}
 .ignored-term{border:1px solid #dbe5ea;border-radius:6px;background:#f5f8fa;padding:5px 8px;margin:0 5px 5px 0;font-size:11px;color:#3b5769}
@@ -180,7 +199,6 @@ h1{font-size:clamp(23px,2.5vw,32px);letter-spacing:-1px;line-height:1.18;margin:
 .replacement-error{color:#a12929;font-size:11px;width:100%;line-height:1.4}
 .replacement-mode-control{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;color:#52697a;font-size:11px}
 .replacement-mode-control select{min-width:0;max-width:100%;padding:6px 8px;border:1px solid #d6e1e7;border-radius:7px;background:#fff;color:#253548;font-size:12px}
-.hit-actions .hit-type-select{margin:0 0 7px}
 
 /* Quiet, responsive settings access and native modal. */
 .topbar-actions{gap:17px}
@@ -327,13 +345,6 @@ h1{font-size:clamp(23px,2.5vw,32px);letter-spacing:-1px;line-height:1.18;margin:
 .forget-learned-button:hover,.forget-learned-button:focus-visible{
   background:#fff3f4;border-color:#d5a0aa;
 }
-.hit-actions .forget-learned-button{
-  border:1px solid #d9e2e8;background:#fff;color:#6a3541;padding:10px 9px;
-}
-.hit-actions .forget-learned-button:hover,.hit-actions .forget-learned-button:focus-visible{
-  background:#fff3f4;border-color:#d5a0aa;
-}
-
 /* Two clear actions rather than a color legend: active marks and open proposals. */
 .preview-suggestion{
   display:inline;vertical-align:baseline;padding:0 1px;border:0;border-bottom:2px dashed #ae741e;
@@ -360,7 +371,7 @@ h1{font-size:clamp(23px,2.5vw,32px);letter-spacing:-1px;line-height:1.18;margin:
 .copy-warning-dialog .settings-body p{font-size:13px;line-height:1.6;color:#506675;margin:0 0 12px}
 .copy-warning-terms{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .copy-warning-terms span{font-size:12px;padding:4px 7px;border-bottom:2px dashed #b4781c;background:#fff1d8;border-radius:4px;color:#65450f}
-.hit-status{margin:4px 0 8px;font-weight:650;font-size:12px;padding:7px 9px;border-radius:6px}
+.hit-status{margin:0;font-weight:650;font-size:12px;padding:7px 9px;border-radius:6px}
 .hit-status-review{color:#765009;background:#fff0d6;border-bottom:2px dashed #b4781c}
 .hit-status-active{color:#15543e;background:#d9f3e5}
 .restore-group-button{border:1px solid #d4e3e8;color:#28505b;background:#fff;border-radius:6px;padding:6px 9px;font-size:11px;margin-top:8px}
@@ -376,7 +387,8 @@ h1{font-size:clamp(23px,2.5vw,32px);letter-spacing:-1px;line-height:1.18;margin:
     content:"";display:block;width:36px;height:4px;border-radius:4px;
     background:#c0cbd3;margin:-7px auto 15px
   }
-  .hit-actions button{padding:13px 9px;font-size:14px;min-height:44px}
+  .hit-actions button,.hit-popover .menu-input{min-height:44px;font-size:14px}
+  .hit-close{width:44px;height:44px}
   .copy-warning-dialog{width:calc(100vw - 14px);max-height:calc(100dvh - 14px);border-radius:12px}
   .proposal-review-banner{margin:14px;padding:14px}
   .proposal-review-banner button{width:100%}
@@ -469,6 +481,14 @@ h1{font-size:clamp(23px,2.5vw,32px);letter-spacing:-1px;line-height:1.18;margin:
 .output-toolbar{position:sticky;top:0;z-index:20;background:#fff;border-radius:12px 12px 0 0;box-shadow:0 3px 8px rgba(31,53,73,.06)}
 .output-toolbar>div{min-width:0}
 .output-toolbar h3{margin-bottom:0}
+.marker-copy-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:end;justify-content:end}
+.marker-style-control .menu-input{min-height:42px}
+@media(max-width:680px){
+  .output-toolbar{flex-wrap:wrap}
+  .marker-copy-controls{width:100%;justify-content:start}
+  .marker-style-control{flex:1 1 11rem}
+  .marker-style-control .menu-input{min-height:44px}
+}
 .output-copy-button{flex-shrink:0;min-height:42px}
 .output-copy-button.copy-success{background:#18734d;border-color:#18734d}
 .copy-feedback{font-size:12px;line-height:1.35;color:#176648;font-weight:650}
@@ -603,7 +623,7 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
 
 /* Keep the consent explanation visible in the action itself, not a second dialog. */
 .remember-explanation{display:block;font-size:.75rem;line-height:1.35;color:#506675;margin-top:3px;}
-.hit-popover,.selection-popover{max-height:calc(100dvh - 24px);overflow-y:auto;}
+.selection-popover{max-height:calc(100dvh - 24px);overflow-y:auto;}
 
 .reply-editor[hidden]{display:none}
 .restoration-mark{

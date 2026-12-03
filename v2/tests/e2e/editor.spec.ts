@@ -50,6 +50,23 @@ test('automatic highlights open an inline context menu and can be ignored', asyn
   await expect(page.locator('.cm-anonymat-active')).toHaveCount(2);
 });
 
+test('marker style shows the actual brackets and changes the preview', async ({ page }) => {
+  await page.locator('.cm-content').fill('[] anna@example.org');
+  await reveal(page);
+
+  const markerStyle = page.getByRole('combobox', { name: 'Markierungsart' });
+  await expect(markerStyle).toHaveValue('doubleCurly');
+  await expect(markerStyle.getByRole('option')).toHaveCount(7);
+  await expect(markerStyle.getByRole('option', { name: /Automatisch/ })).toHaveCount(0);
+  await expect(page.locator('.placeholder-token')).toHaveText(/\{\{.+\}\}/);
+
+  await markerStyle.selectOption('square');
+  await expect(page.locator('.placeholder-token')).toHaveText(/^\[[^\[\]]+\]$/);
+  await expect(page.getByText('Diese Markierungsart kommt bereits im Original vor.', { exact: false })).toBeVisible();
+  await markerStyle.selectOption('curly');
+  await expect(page.locator('.placeholder-token')).toHaveText(/^\{[^{}]+\}$/);
+});
+
 test('manual highlights persist after editing elsewhere and can be removed', async ({ page }) => {
   const editor = page.locator('.cm-content');
   await editor.fill('Bitte FREIGABE');
