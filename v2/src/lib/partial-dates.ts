@@ -1,5 +1,5 @@
 import type { RestorationObserver } from './restoration-spans';
-import {dateMarkerSpan,hasDateMarker,type MarkerStyle} from './date-markers';
+import {dateMarkerSpan,hasDateMarker,markedExpressions,type MarkerStyle} from './date-markers';
 /**
  * Partial calendar expressions: dates containing a day and month can be
  * shifted against a fixed, internal leap year (2000). The original year is
@@ -55,7 +55,7 @@ for(const [word,month] of [['фев',2],['сен',9],['ноя',11]] as const)
 const left='(?<![\\p{L}\\p{N}])',right='(?![\\p{L}\\p{N}])';
 const scanners=[
   // Approximate dates represent a coarse interval, never an asserted exact day.
-  {kind:'approx-month',re:new RegExp(left+'(?<body>(?:Anfang|Mitte|Ende|early|mid[- ]?|late|début|milieu|mi(?=-)|fin|(?:a\\s+)?(?:principios|mediados|finales)\\s+de|начало|середина|конец|в начале|в середине|в конце)(?:\\s+(?:de|du|of))?[-\\s]*[\\p{L}]{3,}(?:\\s+(?:de\\s+)?\\d{4})?)'+right,'giu')},
+  {kind:'approx-month',re:new RegExp(left+'(?<body>(?:Anfang|Mitte|Ende|early|mid|late|début|milieu|mi(?=-)|fin|(?:(?:a\\s+)?(?:principios|mediados|finales)|al\\s+final(?:es)?)\\s+de|начало|середина|конец|в начале|в середине|в конце)(?:\\s+(?:de|du|of))?[-\\s]+[\\p{L}]{3,}(?:\\s+(?:de\\s+)?\\d{4})?)'+right,'giu')},
   // All patterns require month or day and are excluded if part of a full date.
   {kind:'numeric-day',re:new RegExp(left+'(?<body>\\d{1,2}[./]\\d{1,2}\\.?)'+right,'gu')},
   {kind:'day-text',re:new RegExp(left+'(?<body>\\d{1,2}\\.?\\s+(?:de\\s+)?[\\p{L}]{3,}\\.?)'+right,'giu')},
@@ -94,10 +94,10 @@ function getParsed(
   if(kind==='approx-month'){
     const p=/([\p{L}]{3,})(?:\s+(?:de\s+)?(\d{4}))?$/u.exec(full);
     if(!p)return null;
-    const prefix=full.slice(0,p.index).trim().toLocaleLowerCase().replace(/[-\s]+$/u,'').replace(/^a\s+(?=(?:principios|mediados|finales)\b)/u,'');
+    const prefix=full.slice(0,p.index).trim().toLocaleLowerCase().replace(/[-\s]+$/u,'').replace(/^a(?:l)?\s+(?=(?:principios|mediados|final(?:es)?)\b)/u,'');
     const language:DateLanguage=/^(anfang|mitte|ende)/u.test(prefix)?'de':
-      /^(early|mid|late)/u.test(prefix)?'en':/^(début|milieu|mi$|fin)/u.test(prefix)?'fr':
-      /^(principios|mediados|finales)/u.test(prefix)?'es':'ru';
+      /^(early|mid|late)/u.test(prefix)?'en':/^(début|milieu|mi|fin)\b/u.test(prefix)?'fr':
+      /^(principios|mediados|final(?:es)?)\b/u.test(prefix)?'es':'ru';
     const month=monthInfo(p[1],language);
     if(!month||month.language!==language)return null;
     const approximation:Exclude<MonthPart,'whole'>=/^(anfang|early|début|principios|начало|в начале)/u.test(prefix)?'early':
@@ -289,7 +289,7 @@ export function formatMonthPeriod(period:MonthPeriod,template:PartialMatch):stri
     const index=part==='early'?0:part==='mid'?1:2;
     const prefix:Record<DateLanguage,string[]>={
       de:['Anfang ','Mitte ','Ende '],en:['early ','mid-','late '],
-      fr:['début ','mi-','fin '],es:/^a\s/iu.test(template.text)?['a principios de ','a mediados de ','a finales de ']:['principios de ','mediados de ','finales de '],
+      fr:['début ','mi-','fin '],es:/^a(?:l)?\s/iu.test(template.text)?['a principios de ','a mediados de ','a finales de ']:['principios de ','mediados de ','finales de '],
       ru:/^в\s/iu.test(template.text)?['в начале ','в середине ','в конце ']:['начало ','середина ','конец ']
     };
     value=prefix[template.language][index]+word;
@@ -404,18 +404,27 @@ export function restoreShiftedPartialDates(
   }
   let text='',pos=0,changed=0;
   const warnings:string[]=[];
+  const markers=options.requireDerivedMarkers?markedExpressions(source,options.markerStyle??'square'):[];
+  let markerIndex=0;
   for(const match of scanPartialDates(source,{...options,shiftedPartialDates:[...ledger.filter(entry=>!entry.period).map(entry=>entry.shiftedIso),...(options.shiftedFullDates??[])]})){
     const period=monthPeriod(match);
     if(period){
+      while(markerIndex<markers.length&&markers[markerIndex].end<=match.start)markerIndex++;
+      const marker=markers[markerIndex];
+      const wrapped=dateMarkerSpan(source,match.start,match.end,options.markerStyle);
+      // A month inside a larger marked phrase is not a standalone month.
+      // Let the restoration screen display that unresolved phrase intact.
+      if(period.part==='whole'&&marker&&marker.start<match.start&&marker.end>=match.end
+        && wrapped.start===match.start)continue;
       const entries=knownPeriods.get(monthPeriodKey(period))??[];
       if(!entries.length){
         if(options.requireDerivedMarkers){
-          const span=dateMarkerSpan(source,match.start,match.end,options.markerStyle);
+          const span=wrapped;
           const value=source.slice(span.start,span.end);
           text+=source.slice(pos,span.start);
           observe?.({start:span.start,end:span.end,outputStart:text.length,outputEnd:text.length+value.length,restored:false});
           text+=value;pos=span.end;
-          if(hasDateMarker(source,match.start,match.end,options.markerStyle))warnings.push('Unbekannte verschobene Monatsangabe "'+match.text+'" bitte manuell prüfen.');
+          if(wrapped.start!==match.start)warnings.push('Unbekannte verschobene Monatsangabe "'+match.text+'" bitte manuell prüfen.');
         }
         continue;
       }
@@ -425,7 +434,7 @@ export function restoreShiftedPartialDates(
         ? (known.shifted===match.text?known.original:formatMonthPeriod(known.period!.original,match))
         : match.text;
       const success=unique.size===1;
-      const span=success?dateMarkerSpan(source,match.start,match.end,options.markerStyle):match;
+      const span=success?wrapped:match;
       text+=source.slice(pos,span.start);
       observe?.({start:span.start,end:span.end,outputStart:text.length,outputEnd:text.length+value.length,restored:success});
       text+=value;pos=span.end;
