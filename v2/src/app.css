@@ -513,7 +513,7 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
 @media(max-width:680px){
   .app-shell>.topbar{height:54px}
   .main-content{padding:8px 10px 5px}
-  
+
   .workflow-stage{gap:6px}
   .workflow-stage .panel-heading{padding:9px 12px}
   .workflow-stage .editor-actions{padding:8px;gap:6px}
@@ -525,9 +525,9 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
 }
 @media(max-height:540px){
   .app-shell>.topbar{height:44px}
-  
+
   .main-content{padding-block:4px}
-  
+
   .workflow-stage .panel-heading{padding-block:6px}
   .workflow-stage .editor-actions{padding-block:5px}
   .app-shell>.site-footer{display:none}

@@ -67,8 +67,9 @@ export function remapCorrections(before:string,after:string,corrections:readonly
   const length=Math.min(before.length,after.length);
   while(prefix<length&&before[prefix]===after[prefix])prefix++;
   while(suffix<length&&before[before.length-1-suffix]===after[after.length-1-suffix])suffix++;
-  const unambiguous=selection && selection.start<=prefix && selection.end>=before.length-suffix
-    && selection.end+delta>=selection.start;
+  const removed=before.length-Math.min(length,prefix+suffix);
+  const unambiguous=selection && selection.end-selection.start===removed
+    && selection.start<=prefix && selection.end>=before.length-suffix;
   const start=unambiguous?selection.start:Math.min(prefix,length-suffix);
   const end=unambiguous?selection.end:Math.max(before.length-suffix,prefix+Math.max(0,-delta));
   return corrections.flatMap(change=>{

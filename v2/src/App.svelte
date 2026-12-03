@@ -628,7 +628,8 @@
     else if(!reply.trim())replySnapshot=exportSnapshot??captureExport();
     const carried=remapCorrections(reply,next,corrections,replySelection);
     replySelection=undefined;
-    if(carried.length!==corrections.length)correctionNotice=true;
+    if(!next.trim())correctionNotice=false;
+    else if(carried.length!==corrections.length)correctionNotice=true;
     corrections=carried;
     reply=next;
   }

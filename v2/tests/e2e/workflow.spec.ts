@@ -131,7 +131,7 @@ test('a pasted reply keeps its export mapping and session data does not survive 
   await page.getByLabel('Text an dieser Stelle').fill('lokale-korrektur');
   await page.getByRole('button',{name:'Stelle übernehmen'}).click();
   await page.reload();
-  await expect(input).toHaveText('');
+  await expect(review).toBeDisabled();
   await expect(page.locator('.reply-editor')).toHaveValue('');
   await expect(page.getByText('lokale-korrektur',{exact:true})).toHaveCount(0);
 });
