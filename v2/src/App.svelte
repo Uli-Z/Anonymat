@@ -1930,7 +1930,7 @@
       <div class="hit-section">
         <label class="hit-field">
           {t("Platzhalter-Typ")}
-          <select class="menu-input" value={selectedHit.kind}
+          <select id="hit-kind" class="menu-input" value={selectedHit.kind}
             onchange={event => changeKind(selectedHit!, event.currentTarget.value as Kind)}>
             {#each kinds as kind}
               <option value={kind}>{t(KIND_LABELS[kind])}</option>
@@ -1940,7 +1940,7 @@
         {#if activeHit}
           <label class="hit-field">
             {t("Ersetzen durch")}
-            <select class="menu-input" value={ruleMode(selectedHit.kind,selectedHit.text)}
+            <select id="hit-replacement-mode" class="menu-input" value={ruleMode(selectedHit.kind,selectedHit.text)}
               onchange={event=>setRuleMode(selectedHit!.kind,selectedHit!.text,event.currentTarget.value as RuleChoice)}>
               <option value="default">{t('Standard')} ({defaultModeLabel(selectedHit.kind)})</option>
               <option value="token">{t("Platzhalter")}</option>
