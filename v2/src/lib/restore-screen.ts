@@ -41,16 +41,21 @@ export function screenRestoration(text:string,restored:readonly RestorationSpan[
   const originalMarkers=new Set(original===undefined?[]:markedExpressions(original,markerStyle).map(hit=>hit.text));
   const candidates:RestorationSpan[]=[
     ...issues,
-    ...scanDocument(text,[],numericOrder,true,learned,enabled.NUMBER===true,enabled.smallIntegerLimit).filter(hit=>!known.has(norm(hit.text)) && (hit.kind!=='DATE'||!scanDates(hit.text,{numericOrder}).matches.some(date=>originalFull.has(date.iso))&&!scanPartialDates(hit.text,{numericOrder,sensitiveReview:true}).some(date=>originalPartial.has(partialKey(date))))),
+    ...scanDocument(text,[],numericOrder,true,learned,enabled.NUMBER===true,enabled.smallIntegerLimit).filter(hit=>hit.kind!=='DATE'&&!known.has(norm(hit.text))),
     ...scanDates(text,{numericOrder}).issues,
     ...scanDates(text,{numericOrder}).matches.filter(hit=>!originalFull.has(hit.iso)),
-    ...scanPartialDates(text,{numericOrder,markerStyle,sensitiveReview:true}).filter(hit=>!originalPartial.has(partialKey(hit))),
+    ...scanPartialDates(text,{numericOrder,markerStyle,sensitiveReview:original!==undefined}).filter(hit=>!originalPartial.has(partialKey(hit))),
     ...(original===undefined?[]:markedExpressions(text,markerStyle).filter(hit=>!originalMarkers.has(hit.text))),
   ];
   // Catch altered conventional placeholders even if the AI has changed case,
   // spacing or separator. No guessed restoration is attempted.
   for(const match of text.matchAll(/\[(?:PERSON|FIRST_NAME|LAST_NAME|DATE|TIME|EMAIL|PHONE|IBAN|ADDRESS|STREET|CITY|POSTAL_CODE|URL|IP|BIC|ID|LICENSE_PLATE|NUMBER|OTHER)[ _-]+\d+\s*\]/giu)){
     candidates.push({start:match.index,end:match.index+match[0].length,text:match[0]});
+  }
+  if(original!==undefined){
+    for(const match of text.matchAll(/(?<![\p{L}\p{N}_])(?:PERSON|FIRST_NAME|LAST_NAME|DATE|TIME|EMAIL|PHONE|IBAN|ADDRESS|STREET|CITY|POSTAL_CODE|URL|IP|BIC|ID|LICENSE_PLATE|NUMBER|OTHER)[ _-]+\d+(?:_P\d+)?(?![\p{L}\p{N}_])/giu)){
+      if(!original.includes(match[0]))candidates.push({start:match.index,end:match.index+match[0].length,text:match[0]});
+    }
   }
   const out:RestorationSpan[]=[];
   for(const span of candidates.filter(span=>!covered(span)&&span.start>=0&&span.end<=text.length&&span.start<span.end).sort((a,b)=>a.start-b.start||b.end-a.end)){

@@ -265,8 +265,9 @@ export function restoreText(input:string,mapping:readonly MappingEntry[],observe
   // has already been restored, and avoid matching a name inside a longer word.
   const hyphenSurrogates=new Set(mapping.filter(entry=>entry.hyphenComponent||entry.opaque).map(entry=>entry.token));
   const opaque=new Set(mapping.filter(entry=>entry.opaque&&/^[^\p{L}\p{N}_]/u.test(entry.token)).map(entry=>entry.token));
+  const bareOpaque=new Set(mapping.filter(entry=>entry.opaque&&/^[A-Z][A-Z0-9_]*$/u.test(entry.token)).map(entry=>entry.token));
   const alternatives=[...lookup.keys()].sort((a,b)=>b.length-a.length).map(value=>
-    value.startsWith('[')||opaque.has(value)?escapeRegex(value):
+    value.startsWith('[')||opaque.has(value)?escapeRegex(value):bareOpaque.has(value)?'(?<![\\p{L}\\p{N}\\p{M}_])'+escapeRegex(value)+'(?![\\p{L}\\p{N}\\p{M}_])':
       (hyphenSurrogates.has(value)?'(?<![\\p{L}\\p{N}\\p{M}])':'(?<![\\p{L}\\p{N}\\p{M}-])')+escapeRegex(value)+
       (hyphenSurrogates.has(value)?'(?![\\p{L}\\p{N}\\p{M}])':'(?![\\p{L}\\p{N}\\p{M}-])')
   );
