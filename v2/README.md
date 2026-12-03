@@ -1,6 +1,6 @@
-# Anonymat 2.0 — source and development
+# Anonymat 2 — source and development
 
-This directory contains the current Anonymat application (Svelte 5, TypeScript, CodeMirror). **[Use the app](https://uli-z.github.io/Anonymat/)** · [Project overview](../README.md) · [v2.0.1 release](https://github.com/Uli-Z/Anonymat/releases/tag/v2.0.1).
+This directory contains the current Anonymat application (Svelte 5, TypeScript, CodeMirror). **[Use the app](https://uli-z.github.io/Anonymat/)** · [Project overview](../README.md) · [Stable release](https://github.com/Uli-Z/Anonymat/releases/latest).
 
 Anonymat pseudonymizes text entirely in the browser. Automatic detections can be corrected manually. Unsupported or uncertain findings require human review; pseudonymization is not a guarantee of anonymity.
 
@@ -36,9 +36,9 @@ The generator scripts fetch reference data **at build time only**. The shipped a
 - English and German interface; browser language selected by default, with manual override.
 - Automatic detection with distinguishable pending review suggestions and editable replacement types.
 - Per-category detection settings, optional synthetic pseudonyms for supported names and places, and reversible date shifting.
-- Restoring values from edited text works with the mapping of the current session; it may be ambiguous if external tools alter or remove replacement tokens.
-- Entire texts and mappings are not persistently saved. The “Remember permanently” checkbox selects individual terms for storage only after consent; otherwise manual rules apply just to the current document. Stored terms remain unencrypted in browser-local IndexedDB and can be removed via Settings or the relevant term menu. Persistent storage protection can be requested if the browser supports it; it does not prevent deliberate deletion.
-- The restored response is screened again locally. Successfully restored spans are not flagged; potentially new or unresolved findings are highlighted without changing the text. Optional English AI instructions can be included in the clipboard export.
+- Restoring values from edited text uses the session mapping associated with the reply. Highlighted occurrences can be inspected and edited in either the reply or the output. Copy uses the edited output.
+- Entire texts and mappings are not persistently saved. The “Remember permanently” checkbox selects individual terms for storage only after consent; otherwise manual rules apply just to the current document. Stored terms remain unencrypted in browser-local IndexedDB and can be removed via Settings or the relevant term menu. Persistent storage protection can be requested if the browser supports it; IT policies, private mode, changing the file location or browser profile, and clearing site data can remove access to stored terms. Maps and corrections must be used within the current session.
+- The response is screened locally. Confirmed restorations, derived restorations, unresolved findings and manual changes have distinct highlights. A shortened reply may omit any number of placeholders. Optional English AI instructions can be included in the clipboard export.
 
 ## Technical documentation
 

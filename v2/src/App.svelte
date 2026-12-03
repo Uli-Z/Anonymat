@@ -13,8 +13,10 @@
   import type { AnalysisMessage, AnalysisRequest, RestoreScreenRequest } from './lib/analysis-protocol';
   import ScanWorker from './workers/analysis.worker?worker&inline';
   import { remapFindings } from './lib/marks';
-  import { splitForPreview, type MaskedResult } from './lib/replace';
+  import { splitForPreview, presentMarkers, type MaskedResult } from './lib/replace';
+  import {chooseMarker,markerCollides,MARKER_PAIRS,type MarkerChoice,type MarkerStyle} from './lib/date-markers';
   import { restoreForReview } from './lib/restore-for-review';
+  import { changeKey, mergeReviewChanges, remapCorrections, reviewParts, type RestorationCorrection, type ReviewChange } from './lib/restoration-review';
   import type { RestorationSpan } from './lib/restoration-spans';
   import { splitFullName } from './lib/overrides';
   import { normalizedKey, makeRule, loadLearnedRules, saveLearnedRules, deleteLearnedRule, clearLearnedRules, loadMemoryConsent, saveMemoryConsent, type LearnedRule } from './lib/learned-rules';
@@ -171,8 +173,21 @@
     numericOrder=value==='locale-us'?'locale-us':'locale';
     try{localStorage.setItem('anonymat-english-date-order-v1',numericOrder);}catch{/* Session preference remains usable. */}
   }
-  // Keep the inverse data from the last export even if the draft or offset changes.
-  let exportSnapshot = $state<{mapping:MappingEntry[]; shiftedDates:string[]; partialDates:ShiftedPartial[]; offset:number}|null>(null);
+  // Session-only inverse data. Each reply stays associated with the export
+  // used when it was pasted, even when the draft is edited or exported again.
+  interface ExportSnapshot {
+    mapping:MappingEntry[];
+    shiftedDates:string[];
+    partialDates:ShiftedPartial[];
+    offset:number;
+    original:string;
+    markerStyle:MarkerStyle;
+    numericOrder:NumericDateOrder;
+  }
+  let exportSnapshot=$state.raw<ExportSnapshot|null>(null);
+  let replySnapshot=$state.raw<ExportSnapshot|null>(null);
+  let markerChoice=$state<MarkerChoice>('auto');
+  let markerStyle=$derived(chooseMarker(source,markerChoice));
   let editingReplacement = $state<string | null>(null);
   let replacementDraft = $state('');
   let replacementError = $state('');
@@ -574,16 +589,65 @@
     analysisVersion++;
   }
   let hasDateOverride = $derived(Object.values(replacementRules).some(rule=>rule.mode==='shift-date'));
-  let preview = $derived(splitForPreview(prepared.text,prepared.reviewSpans,prepared.replacementSpans));
+  let presented=$derived(presentMarkers(prepared,markerStyle,source));
+  let preview = $derived(splitForPreview(presented.text,presented.reviewSpans,presented.replacementSpans));
+  let activeSnapshot=$derived(replySnapshot??exportSnapshot);
+  let replyMapping=$derived(activeSnapshot?.mapping ?? presented.mapping);
   let restored = $derived(restoreForReview(
-    reply,exportSnapshot?.mapping ?? prepared.mapping,
-    exportSnapshot?.shiftedDates ?? prepared.dates.map(date=>date.shiftedIso),
-    exportSnapshot?.partialDates ?? prepared.partialDates,
-    exportSnapshot?.offset ?? dateOffset,numericOrder,true
+    reply,replyMapping,
+    activeSnapshot?.shiftedDates ?? prepared.dates.map(date=>date.shiftedIso),
+    activeSnapshot?.partialDates ?? prepared.partialDates,
+    activeSnapshot?.offset ?? dateOffset,activeSnapshot?.numericOrder??numericOrder,true,activeSnapshot?.markerStyle??markerStyle,activeSnapshot?.original??source
   ));
   let restoreReviewSpans=$state<RestorationSpan[]>([]);
+  let screenedResult=$state.raw<typeof restored|null>(null);
   let restoreReviewStatus=$state<'idle'|'checking'|'done'|'error'>('idle');
-  let restorePreview=$derived(splitForPreview(restored.text,restoreReviewSpans,[]));
+  let corrections=$state<RestorationCorrection[]>([]);
+  let markedReply=$state(false);
+  let correctionNotice=$state(false);
+  let correctionDialog:HTMLDialogElement;
+  let selectedChange=$state<ReviewChange|null>(null);
+  let correctionDraft=$state('');
+  let reviewChanges=$derived(mergeReviewChanges(reply,restored.changes,screenedResult===restored?restoreReviewSpans:[],corrections));
+  let restoreParts=$derived(reviewParts(reply,reviewChanges));
+  let correctedText=$derived(restoreParts.map(part=>part.output).join(''));
+  const restoreLabels={
+    restored:'Wiederhergestellt',
+    derived:'Abgeleitet',
+    review:'Zu prüfen',
+    manual:'Manuell bearbeitet'
+  };
+
+  let replySelection:{start:number;end:number}|undefined;
+  function rememberReplySelection(event:InputEvent & {currentTarget:HTMLTextAreaElement}):void{
+    const {selectionStart:start,selectionEnd:end}=event.currentTarget;
+    replySelection=start!==end||event.inputType.startsWith('insert')?{start,end}:undefined;
+  }
+  function updateReply(next:string):void{
+    if(!next.trim())replySnapshot=null;
+    else if(!reply.trim())replySnapshot=exportSnapshot??captureExport();
+    const carried=remapCorrections(reply,next,corrections,replySelection);
+    replySelection=undefined;
+    if(!next.trim())correctionNotice=false;
+    else if(carried.length!==corrections.length)correctionNotice=true;
+    corrections=carried;
+    reply=next;
+  }
+
+  async function editRestoration(change:ReviewChange):Promise<void>{
+    selectedChange=change;
+    correctionDraft=change.value;
+    await tick();
+    if(!correctionDialog.open)correctionDialog.showModal();
+  }
+
+  function applyRestoration(value?:string):void{
+    const change=selectedChange;
+    if(!change)return;
+    const kept=corrections.filter(item=>changeKey(item)!==changeKey(change));
+    corrections=value===undefined?kept:[...kept,{start:change.start,end:change.end,value}];
+    correctionDialog.close();
+  }
   let restoreReviewJob=0;
   // A separate short-lived worker keeps a large response from delaying source edits.
   // Cleanup invalidates old results and terminates the worker on edits/reset.
@@ -591,9 +655,11 @@
     const request:RestoreScreenRequest={
       type:'screen-restoration',id:++restoreReviewJob,text:restored.text,
       restored:$state.snapshot(restored.restoredSpans),issues:$state.snapshot(restored.issueSpans),
-      numericOrder:numericOrder,enabledKinds:$state.snapshot(enabledKinds),
+      numericOrder:activeSnapshot?.numericOrder??numericOrder,enabledKinds:$state.snapshot(enabledKinds),
+      original:activeSnapshot?.original??source,markerStyle:activeSnapshot?.markerStyle??markerStyle,
       learned:consentState==='on'?$state.snapshot(learnedRules):[]
     };
+    screenedResult=restored;
     restoreReviewSpans=request.issues;
     if(!request.text.trim()){restoreReviewStatus='idle';return;}
     restoreReviewStatus='checking';
@@ -645,7 +711,6 @@
     source = next;
     resultVisible = false;
     workflowStep = 1;
-    reply = '';
     menu = null;
     quickAction = null;
     selectionReplacementMode = 'default';
@@ -943,6 +1008,8 @@
     analysisError = '';
     dateOffset = randomDateOffset();
     exportSnapshot = null;
+    replySnapshot = null;
+    markerChoice='auto';
     resultVisible = false;
     void goToStep(1);
     findingsDialog?.close();
@@ -954,8 +1021,20 @@
     selectedRange = {from: 0, to: 0};
     quickAction = null;
     reply = '';
+    corrections=[];
+    correctionNotice=false;
+    markedReply=false;
     notice = '';
     menu = null;
+  }
+
+  function captureExport():ExportSnapshot{
+    return {
+      mapping:presented.mapping.map(item=>({...item})),
+      shiftedDates:prepared.dates.map(item=>item.shiftedIso),
+      partialDates:prepared.partialDates.map(item=>({...item})),
+      offset:dateOffset,original:source,markerStyle,numericOrder
+    };
   }
 
   async function copyMasked():Promise<void>{
@@ -964,15 +1043,12 @@
       copyWarningDialog?.showModal();
       return;
     }
-    const snapshot={
-      mapping:prepared.mapping.map(item=>({...item})),
-      shiftedDates:prepared.dates.map(item=>item.shiftedIso),
-      partialDates:prepared.partialDates.map(item=>({...item})),
-      offset:dateOffset
-    };
+    const snapshot=captureExport();
     const job=latestJob;
+    const generation=editorGeneration;
     clearMaskedCopyFeedback();
-    const success=await copy(clipboardText(prepared.text,includeAIInstructions,instructionModes(prepared)),'Pseudonymisierter Text',false);
+    const success=await copy(clipboardText(presented.text,includeAIInstructions,instructionModes(presented),markerStyle),'Pseudonymisierter Text',false);
+    if(generation!==editorGeneration)return;
     if(success)exportSnapshot=snapshot;
     if(job!==latestJob)return;
     maskedCopyFeedback=success?'success':'error';
@@ -1186,9 +1262,20 @@
             {/if}
           </div>
         </div>
+        <div class="marker-copy-controls" style="display:flex;flex-wrap:wrap;gap:.45rem;align-items:end;justify-content:flex-end">
+          <label style="display:grid;gap:.15rem;font-size:.8rem">
+            {t("Markierungsart")}
+            <select aria-label={t("Markierungsart")} bind:value={markerChoice} onchange={clearMaskedCopyFeedback} disabled={!resultVisible||isAnalyzing}>
+              <option value="auto">{t("Automatisch")} ({MARKER_PAIRS[markerStyle].join(" … ")||t("Ohne Klammern")})</option>
+              {#each Object.entries(MARKER_PAIRS) as [style,pair]}
+                <option value={style}>{style==="none"?t("Ohne Klammern"):pair.join(" … ")}</option>
+              {/each}
+            </select>
+          </label>
         <button class="primary-button output-copy-button" class:copy-success={maskedCopyFeedback==='success'} type="button" aria-label={t("Text kopieren")} onclick={copyMasked} disabled={!resultVisible || !source.trim() || isAnalyzing || !!analysisError}>
           <span aria-hidden="true">{maskedCopyFeedback==='success'?'✓':'⧉'}</span> {maskedCopyFeedback==='success'?t("Kopiert!"):t("Text kopieren")}
         </button>
+        </div>
       </div>
       <div class="preview" aria-live="polite">
         {#if !resultVisible}
@@ -1215,6 +1302,11 @@
         {/if}
       </div>
       <div class="result-notices">
+      {#if resultVisible && markerStyle==="none"}
+        <p class="inline-warning">{t("Ohne Klammern sind neue verschobene Daten nicht eindeutig erkennbar. Unbekannte Angaben bleiben zur Prüfung stehen.")}</p>
+      {:else if resultVisible && markerCollides(source,markerStyle)}
+        <p class="inline-warning">{t("Diese Markierungsart kommt bereits im Original vor. Automatische Auswahl wird empfohlen.")}</p>
+      {/if}
       {#if resultVisible && pending.length}
         <div class="proposal-review-banner" role="status">
           <div class="proposal-review-copy">
@@ -1245,28 +1337,48 @@
       </div>
     </div>
 
+    {#snippet markedText(input:boolean)}
+      {#each restoreParts as part}{#if part.change}<button
+        type="button" class="restoration-mark" class:restore-review-mark={part.change.status==='review'}
+        data-status={part.change.status} onclick={()=>editRestoration(part.change!)}
+        aria-label={t(restoreLabels[part.change.status])+': '+(input?part.input:part.output||t('Entfernt'))}
+        title={t(restoreLabels[part.change.status])}>{input?part.input:part.output||'∅'}</button>{:else}{input?part.input:part.output}{/if}{/each}
+    {/snippet}
     <div class="restore-grid">
       <section class="panel" aria-labelledby="reply-title">
         <div class="panel-heading">
           <div><h3 id="reply-title">{t("Antwort der KI")}</h3></div>
+          <button type="button" class="secondary-button" aria-pressed={markedReply} disabled={!reply.trim()}
+            onclick={()=>markedReply=!markedReply}>{t("Markierungen")}</button>
         </div>
-        <textarea class="reply-editor" bind:value={reply} spellcheck="false"
+        <textarea class="reply-editor" hidden={markedReply} value={reply}
+          onbeforeinput={rememberReplySelection} oninput={event=>updateReply(event.currentTarget.value)} spellcheck="false"
           placeholder={t("Hier die Antwort von ChatGPT oder einem anderen Tool mit [PERSON_001] usw. einfügen ...")}
           aria-label={t("KI-Antwort mit Platzhaltern")}></textarea>
+        {#if markedReply}<div class="restore-preview reply-marked">{@render markedText(true)}</div>{/if}
       </section>
       <section class="panel" aria-labelledby="restored-title">
         <div class="panel-heading">
           <div><h3 id="restored-title">{t("Wiederhergestellter Text")}</h3></div>
-          <button class="secondary-button" type="button" disabled={!reply.trim()} onclick={() => copy(restored.text, 'Wiederhergestellter Text')}>⧉ {t('Kopieren')}</button>
+          <button class="secondary-button" type="button" disabled={!correctedText.trim()} onclick={() => copy(correctedText, 'Wiederhergestellter Text')}>⧉ {t('Kopieren')}</button>
         </div>
-        <div class="restore-preview">{#if reply.trim()}{#each restorePreview as part}{#if part.review}<mark class="restore-review-mark" title={t("Möglicherweise nicht wiederhergestellte oder neue Angabe")}>{part.value}</mark>{:else}{part.value}{/if}{/each}{:else}<span class="preview-empty">{t("Die Rückübersetzung wird hier angezeigt.")}</span>{/if}</div>
+        <div class="restore-preview">{#if reply.trim()}{@render markedText(false)}{:else}<span class="preview-empty">{t("Die Rückübersetzung wird hier angezeigt.")}</span>{/if}</div>
+        {#if replySnapshot && exportSnapshot && replySnapshot!==exportSnapshot}
+          <div class="inline-warning restoration-export-notice">
+            <span>{t("Für diese KI-Antwort gilt eine frühere Zuordnung.")}</span>
+            <button type="button" class="secondary-button" onclick={()=>replySnapshot=exportSnapshot}>{t("Letzten Export verwenden")}</button>
+          </div>
+        {/if}
+        {#if correctionNotice}
+          <div class="inline-warning" role="status">{t("Die KI-Antwort wurde an einer korrigierten Stelle geändert. Bitte diese Stelle erneut prüfen.")}</div>
+        {/if}
         {#if reply.trim()}
           {#if restoreReviewStatus==='checking'}
             <p class="settings-note" role="status">{t("Rückübersetzung wird geprüft…")}</p>
           {:else if restoreReviewStatus==='error'}
             <div class="inline-warning" role="alert">{t("Prüfung der Rückübersetzung fehlgeschlagen. Bitte Text manuell prüfen.")}</div>
-          {:else if restoreReviewStatus==='done' && restoreReviewSpans.length}
-            <div class="inline-warning" role="status">{restoreReviewSpans.length} {t("markierte Stellen sind möglicherweise neu oder nicht wiederhergestellt. Bitte prüfen.")}</div>
+          {:else if restoreReviewStatus==='done' && reviewChanges.filter(change=>change.status==='review').length}
+            <div class="inline-warning" role="status">{reviewChanges.filter(change=>change.status==='review').length} {t("markierte Stellen sind möglicherweise neu oder nicht wiederhergestellt. Bitte prüfen.")}</div>
           {:else if restoreReviewStatus==='done'}
             <p class="settings-note" role="status">{t("Keine weiteren Auffälligkeiten erkannt. Bitte den Text trotzdem prüfen.")}</p>
           {/if}
@@ -1274,21 +1386,40 @@
         {#if reply.trim() && restored.warnings.length}
           <div class="inline-warning">{restored.warnings.map(message=>translateDiagnostic(language,message)).join(' ')}</div>
         {/if}
-        {#if reply.trim() && restored.unknown.length}
-          <div class="inline-warning" role="alert">
-            {t('Unbekannte Tokens:')} {restored.unknown.join(', ')}.
-            {t('Bitte den wiederhergestellten Text prüfen.')}
-          </div>
-        {/if}
-        {#if reply.trim() && restored.missing.length}
-          <details class="settings-details">
-            <summary>{t('Nicht wiedergefunden:')} {restored.missing.length}</summary>
-            <p>{restored.missing.join(', ')}</p>
-          </details>
-        {/if}
       </section>
     </div>
 
+    <dialog class="restoration-dialog" bind:this={correctionDialog} aria-labelledby="restoration-dialog-title">
+      {#if selectedChange}
+        <form method="dialog" class="restoration-form">
+          <h3 id="restoration-dialog-title">{t(restoreLabels[selectedChange.status])}</h3>
+          <p><strong>{t("Antwort der KI")}</strong><br><span>{reply.slice(selectedChange.start,selectedChange.end)}</span></p>
+          <label>{t("Text an dieser Stelle")}
+            <textarea rows="3" bind:value={correctionDraft}></textarea>
+          </label>
+          {#if replyMapping.length}
+            <label>{t("Zuordnung auswählen")}
+              <select value="" onchange={event=>{
+                const option=event.currentTarget.value;
+                if(option!=='')correctionDraft=replyMapping[Number(option)].original;
+                event.currentTarget.value='';
+              }}>
+                <option value="">{t("Bitte auswählen")}</option>
+                {#each replyMapping as item,index}<option value={index}>{item.token} → {item.original}</option>{/each}
+              </select>
+            </label>
+          {/if}
+          <div class="restoration-actions">
+            <button type="button" class="primary-button" onclick={()=>applyRestoration(correctionDraft)}>{t("Stelle übernehmen")}</button>
+            <button type="button" class="secondary-button" onclick={()=>applyRestoration(reply.slice(selectedChange!.start,selectedChange!.end))}>{t("KI-Text beibehalten")}</button>
+            {#if selectedChange.status==='manual'}
+              <button type="button" class="secondary-button" onclick={()=>applyRestoration()}>{t("Automatische Zuordnung")}</button>
+            {/if}
+            <button class="secondary-button">{t("Schließen")}</button>
+          </div>
+        </form>
+      {/if}
+    </dialog>
     <div class="editor-actions workflow-restore-actions">
       <button type="button" class="secondary-button" onclick={()=>goToStep(2)}>↑ {t("Zum pseudonymisierten Text")}</button>
       <button type="button" class="secondary-button" onclick={()=>goToStep(1)}>{t("Originaltext bearbeiten")}</button>
@@ -1568,7 +1699,7 @@
         <h3 id="settings-ai">{t("KI-Hinweis")}</h3>
         <label class="settings-toggle">
           <input type="checkbox" checked={includeAIInstructions} disabled={!aiPreferenceReady||aiPreferenceSaving} onchange={event=>void changeAIInstructions(event.currentTarget.checked)}/>
-          <span><strong>{t("Englische KI-Anweisung beim Kopieren voranstellen")}</strong><small>{t("Standardmäßig deaktiviert. Fügt dem kopierten Text eine englische Anweisung zum Umgang mit Pseudonymen und verschobenen Daten hinzu.")}</small></span>
+          <span><strong>{t("KI-Hinweise beim Kopieren hinzufügen")}</strong><small>{t("Ergänzt vor dem Text passende Hinweise für die KI, abhängig von den verwendeten Ersetzungen und Markierungen. Standardmäßig aus.")}</small></span>
         </label>
         {#if aiPreferenceSaving}<p class="settings-note" role="status">{t("Wird gespeichert…")}</p>{/if}
         {#if aiPreferenceStorageError}
@@ -1577,7 +1708,7 @@
         {#if includeAIInstructions}
           <details class="settings-details">
             <summary>{t("KI-Anweisung anzeigen")}</summary>
-            <p lang="en" style="white-space:pre-wrap">{buildAIInstructions(instructionModes(prepared))}</p>
+            <p lang="en" style="white-space:pre-wrap">{buildAIInstructions(instructionModes(presented),markerStyle)}</p>
           </details>
         {/if}
       </section>

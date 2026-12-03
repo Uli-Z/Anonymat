@@ -31,16 +31,21 @@ jobs:
           node-version: "22"
       - name: Use npm 11
         run: npm install --global npm@11.21.3 --no-audit --no-fund
+      - name: Verify bundled dictionary build
+        working-directory: v2
+        run: |
+          npm install --no-audit --no-fund
+          npm run verify
+          npm run test:e2e
       - name: Generate full offline dictionaries
         working-directory: v2
         run: |
           python3 scripts/generate-city-lexicon.py
           python3 scripts/generate-ambiguity-lexicon.py
           python3 scripts/generate-person-street-lexica.py
-      - name: Verify release build
+      - name: Verify full dictionary release build
         working-directory: v2
         run: |
-          npm install --no-audit --no-fund
           npm run verify
           npm run test:e2e
       - name: Publish versioned single-file HTML and GitHub release

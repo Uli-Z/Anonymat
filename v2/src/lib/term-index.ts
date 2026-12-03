@@ -19,20 +19,30 @@ interface Node {
 }
 const wordChar = /[\p{L}\p{M}\p{N}_]/u;
 
-function fold(input: string): string {
-  return input.toLocaleLowerCase('de');
+function fold(input:string):string{
+  return input.normalize('NFC').toLocaleLowerCase('de');
 }
 
-function foldDocument(input: string): {folded: string; starts: number[]; ends: number[]} {
+/** Compare common German transcriptions and name separators without changing offsets. */
+export function foldName(input:string):string{
+  return fold(input).replaceAll('ä','ae').replaceAll('ö','oe')
+    .replaceAll('ü','ue').replaceAll('ß','ss').replace(/[-‐‑]/gu,' ').replaceAll('’',"'");
+}
+
+const marks=/^\p{M}+/u;
+function foldDocument(input:string,normalize:(part:string)=>string):{folded:string;starts:number[];ends:number[]} {
   let folded = '';
-  const starts: number[] = [];
-  const ends: number[] = [];
+  const starts:number[]=[],ends:number[]=[];
   for(let i=0;i<input.length;) {
-    const cp = String.fromCodePoint(input.codePointAt(i)!);
-    const end=i+cp.length;
-    const part=fold(cp);
-    folded += part;
-    for(let j=0;j<part.length;j++) {
+    const cp=String.fromCodePoint(input.codePointAt(i)!);
+    let end=i+cp.length;
+    if(input.charCodeAt(end)>=0x300){
+      const combined=marks.exec(input.slice(end,end+16));
+      if(combined)end+=combined[0].length;
+    }
+    const part=normalize(input.slice(i,end));
+    folded+=part;
+    for(let j=0;j<part.length;j++){
       starts.push(i);
       ends.push(end);
     }
@@ -53,12 +63,12 @@ function hasWordCharAfter(text: string, offset: number): boolean {
   return wordChar.test(cp);
 }
 
-export function findTerms(text: string, terms: readonly string[]): TermOccurrence[] {
+export function findTerms(text: string, terms:readonly string[],normalize=fold):TermOccurrence[] {
   const normalized=new Map<string,Output>();
   for(const raw of terms) {
     const term=raw.trim();
     if(!term || term.length>200)continue;
-    const folded=fold(term);
+    const folded=normalize(term);
     if(!normalized.has(folded))normalized.set(folded,{term,foldedLength:folded.length});
   }
   if(!text || !normalized.size)return [];
@@ -93,7 +103,7 @@ export function findTerms(text: string, terms: readonly string[]): TermOccurrenc
     }
   }
 
-  const {folded,starts,ends}=foldDocument(text);
+  const {folded,starts,ends}=foldDocument(text,normalize);
   const result:TermOccurrence[]=[];
   let node=0;
   for(let i=0;i<folded.length;i++){
@@ -102,7 +112,7 @@ export function findTerms(text: string, terms: readonly string[]): TermOccurrenc
     node=nodes[node].next.get(char)??0;
     for(const out of nodes[node].outputs){
       const from=i-out.foldedLength+1;
-      if(from<0)continue;
+      if(from<0 || starts[from]===starts[from-1] || starts[i]===starts[i+1])continue;
       const start=starts[from],end=ends[i];
       // Whole words, including Unicode letters, not substrings of larger words.
       if(hasWordCharBefore(text,start)||hasWordCharAfter(text,end))continue;

@@ -14,7 +14,7 @@ The stable URL serves the latest published stable release; `/alpha/` serves the 
 
 ![Four-step workflow: detect, review and pseudonymize text locally; manually share it with an external AI tool; paste the response back into Anonymat and restore the original values locally.](docs/pseudonymization-flow.svg)
 
-Paste a document into Anonymat, review the detected information and inspect the pseudonymized output. Copy the reviewed text to your chosen external tool if needed. Paste the resulting response back into Anonymat to restore original values within the same browser session.
+Paste a document into Anonymat, review the detected information and inspect the pseudonymized output. Copy the reviewed text to your chosen external tool if needed. Paste the response back into Anonymat to restore original values in the same browser session. Select a highlight in the response or restored text to inspect its mapping or correct that occurrence before copying.
 
 The illustration uses fictional data and shows optional realistic pseudonyms and a consistent date shift.
 

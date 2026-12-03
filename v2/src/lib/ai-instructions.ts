@@ -3,6 +3,7 @@
  * Never interpolate an original, mapping, date offset or actual surrogate.
  */
 import type {MaskedResult} from './replace';
+import {wrapMarker,MARKER_PAIRS,type MarkerStyle} from './date-markers';
 
 export interface InstructionModes {
   placeholders:boolean;
@@ -35,7 +36,7 @@ const calendar='Calendar dates and month expressions in square brackets are shif
 const full='Use four-digit years and preferably written month names or ISO YYYY-MM-DD. Equivalent fictional examples (same calendar day): '+FULL_DATE_EXAMPLES.join(' = ')+'. Derivation example: '+DERIVED_DATE_EXAMPLE+'.';
 const yearless='Preserve missing years; do not invent a year. Equivalent fictional yearless examples: '+YEARLESS_DATE_EXAMPLES.join(' = ')+'.';
 const coarse='Preserve approximate precision: early, mid or late month, or month/year as given. Do not infer a specific day or exact interval from an approximate expression. Equivalent fictional examples: '+MONTH_PERIOD_EXAMPLES.join(' = ')+'.';
-export function buildAIInstructions(modes:InstructionModes):string{
+export function buildAIInstructions(modes:InstructionModes,style:MarkerStyle='square'):string{
   const blocks:string[]=[];
   if(modes.placeholders)blocks.push(placeholder);
   if(modes.synthetic)blocks.push(synthetic);
@@ -44,8 +45,24 @@ export function buildAIInstructions(modes:InstructionModes):string{
   if(modes.yearlessDates)blocks.push(yearless);
   if(modes.monthPeriods)blocks.push(coarse);
   blocks.push(base);
-  return blocks.join('\n\n');
+  const [left,right]=MARKER_PAIRS[style];
+  const delimiter=style==='square'?'square brackets':left?'the delimiters '+left+' and '+right:'no surrounding delimiters';
+  const render=(value:string)=>value.replace(/\[([^\[\]]+)\]/gu,(_,inner:string)=>wrapMarker(inner,style));
+  return blocks.map(block=>{
+    if(block===calendar&&style==='none')return 'Calendar dates and month expressions in the supplied text may be shifted. Preserve their meaning and precision. You may translate or reformat them using conventional, unambiguous date expressions. Calculate intervals using the displayed dates. Do not invent dates, infer original dates or guess the shift offset. New dates without markers cannot be reliably reversed.';
+    let value=render(block);
+    if(block===placeholder)value=value.replace('including brackets, capitalization','including '+(left?'their delimiters, ':'')+'capitalization');
+    if(block===calendar)value=value.replaceAll('square brackets',delimiter).replace('unbracketed','without those delimiters');
+    return value;
+  }).join('\n\n');
 }
-export function clipboardText(text:string,includeInstructions:boolean,modes:InstructionModes):string{
-  return includeInstructions ? buildAIInstructions(modes)+'\n\n---\n\n'+text : text;
+export function clipboardText(text:string,includeInstructions:boolean,modes:InstructionModes,style:MarkerStyle='square'):string{
+  if(!includeInstructions||!Object.values(modes).some(Boolean))return text;
+  // Keep both boundaries distinct from any literal headings in the supplied text.
+  let edge='---';
+  while(text.includes(edge+' BEGIN PSEUDONYMIZED TEXT '+edge)
+    || text.includes(edge+' END PSEUDONYMIZED TEXT '+edge))edge+='-';
+  return 'The following text has been pseudonymized. Please follow these instructions when processing it:\n\n'
+    +buildAIInstructions(modes,style)+'\n\n'+edge+' BEGIN PSEUDONYMIZED TEXT '+edge+'\n\n'
+    +text+'\n\n'+edge+' END PSEUDONYMIZED TEXT '+edge;
 }

@@ -131,8 +131,12 @@ const ENGLISH:Readonly<Record<string,string>>={
   "markierte Stellen sind möglicherweise neu oder nicht wiederhergestellt. Bitte prüfen.": "highlighted passages may be new or unresolved. Please review them.",
   "Keine weiteren Auffälligkeiten erkannt. Bitte den Text trotzdem prüfen.": "No further issues detected. Please review the text anyway.",
   "KI-Hinweis": "AI instructions",
-  "Standardmäßig deaktiviert. Fügt dem kopierten Text eine englische Anweisung zum Umgang mit Pseudonymen und verschobenen Daten hinzu.": "Off by default. Adds English instructions for handling pseudonyms and shifted dates to the copied text.",
-  "Englische KI-Anweisung beim Kopieren voranstellen": "Include English AI instructions when copying",
+  "Ergänzt vor dem Text passende Hinweise für die KI, abhängig von den verwendeten Ersetzungen und Markierungen. Standardmäßig aus.": "Adds relevant guidance before the text, based on the replacements and markers used. Off by default.",
+  "KI-Hinweise beim Kopieren hinzufügen": "Include AI guidance when copying",
+  "Markierungsart": "Marker style",
+  "Ohne Klammern": "Without brackets",
+  "Ohne Klammern sind neue verschobene Daten nicht eindeutig erkennbar. Unbekannte Angaben bleiben zur Prüfung stehen.": "Without brackets, new shifted dates cannot be uniquely identified. Unknown information remains marked for review.",
+  "Diese Markierungsart kommt bereits im Original vor. Automatische Auswahl wird empfohlen.": "This marker style already occurs in the original. Automatic selection is recommended.",
   "KI-Anweisung anzeigen": "Show AI instructions",
   "Kopiert!": "Copied!",
   "Pseudonymisierter Text in die Zwischenablage kopiert.": "Pseudonymized text copied to the clipboard.",
@@ -385,7 +389,22 @@ const ENGLISH:Readonly<Record<string,string>>={
   "Ein Vorschlag ist noch ungeprüft und steht im pseudonymisierten Text unverändert.": "One suggestion is still unreviewed and remains unchanged in the pseudonymized text.",
   "Vorschläge sind noch ungeprüft und stehen im pseudonymisierten Text unverändert.": "suggestions are still unreviewed and remain unchanged in the pseudonymized text.",
   "Vorschlag übernommen. Bitte das Ergebnis prüfen.": "suggestion accepted. Please review the result.",
-  "gespeicherter Begriff. Er wird in zukünftigen Texten automatisch pseudonymisiert.": "stored term. It will be automatically pseudonymized in future texts."
+  "gespeicherter Begriff. Er wird in zukünftigen Texten automatisch pseudonymisiert.": "stored term. It will be automatically pseudonymized in future texts.",
+  "Wiederhergestellt": "Restored",
+  "Abgeleitet": "Derived",
+  "Zu prüfen": "Review",
+  "Manuell bearbeitet": "Manually edited",
+  "Entfernt": "Removed",
+  "Markierungen": "Highlights",
+  "Die KI-Antwort wurde an einer korrigierten Stelle geändert. Bitte diese Stelle erneut prüfen.": "The AI reply changed at a corrected location. Please review this location again.",
+  "Text an dieser Stelle": "Text at this location",
+  "Zuordnung auswählen": "Choose a mapping",
+  "Bitte auswählen": "Select an option",
+  "Stelle übernehmen": "Apply correction",
+  "KI-Text beibehalten": "Keep AI text",
+  "Automatische Zuordnung": "Use automatic result",
+  "Für diese KI-Antwort gilt eine frühere Zuordnung.": "This AI reply is using an earlier set of mappings.",
+  "Letzten Export verwenden": "Use latest export"
 };
 export function translate(language:Language,key:string):string{
   return language==='en'?(ENGLISH[key] ?? key):key;

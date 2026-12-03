@@ -104,6 +104,7 @@ export function syntheticReplacement(
   kind:Kind,original:string,seed:number,source:string,assignments:Map<string,string>
 ):string|null{
   if(!supportsSynthetic(kind))return null;
+  source=source.normalize('NFC');
   if(kind==='FIRST_NAME')return firstname(original,seed,source,assignments);
   if(kind==='LAST_NAME')return surname(original,seed,source,assignments);
   if(kind==='CITY'||kind==='STREET'){
@@ -129,9 +130,9 @@ export function syntheticReplacement(
   const first=firstname(names[0],seed,source,assignments);
   const last=surname(names.at(-1)!,seed,source,assignments);
   if(!first||!last)return null;
-  if(names.length===2)return first+' '+last;
-  const middle=names.slice(1,-1);
-  if(middle.some(part=>/^(von|van|de|zu)$/iu.test(part)))return first+' '+middle.join(' ')+' '+last;
-  const inner=middle.map(name=>firstname(name,seed,source,assignments));
+  const particles=/^(?:von|van|de|del|della|da|di|du|des|den|der|ten|ter|te|zu|zum|zur|la|le|dos|das)$/iu;
+  const inner=names.slice(1,-1).map(name=>particles.test(name)
+    ? name
+    : knownGiven.has(fold(name))?firstname(name,seed,source,assignments):surname(name,seed,source,assignments));
   return inner.some(name=>!name)?null:[first,...inner,last].join(' ');
 }

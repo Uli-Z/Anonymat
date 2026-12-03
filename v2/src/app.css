@@ -513,7 +513,7 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
 @media(max-width:680px){
   .app-shell>.topbar{height:54px}
   .main-content{padding:8px 10px 5px}
-  
+
   .workflow-stage{gap:6px}
   .workflow-stage .panel-heading{padding:9px 12px}
   .workflow-stage .editor-actions{padding:8px;gap:6px}
@@ -525,9 +525,9 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
 }
 @media(max-height:540px){
   .app-shell>.topbar{height:44px}
-  
+
   .main-content{padding-block:4px}
-  
+
   .workflow-stage .panel-heading{padding-block:6px}
   .workflow-stage .editor-actions{padding-block:5px}
   .app-shell>.site-footer{display:none}
@@ -604,3 +604,21 @@ html,body,#app{height:100%;overflow:hidden;overscroll-behavior:none}
 /* Keep the consent explanation visible in the action itself, not a second dialog. */
 .remember-explanation{display:block;font-size:.75rem;line-height:1.35;color:#506675;margin-top:3px;}
 .hit-popover,.selection-popover{max-height:calc(100dvh - 24px);overflow-y:auto;}
+
+.reply-editor[hidden]{display:none}
+.restoration-mark{
+  display:inline;max-width:100%;text-align:inherit;font:inherit;color:inherit;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer;
+  border:0;border-bottom:2px solid #34796f;border-radius:2px;background:#d7eee8;padding:0;
+}
+.restoration-mark[data-status="derived"]{border-bottom-style:dotted;background:#e1e9fa;border-color:#4466a1}
+.restoration-mark.restore-review-mark{border-bottom:2px dashed #a85b00;background:#ffdca5}
+.restoration-mark[data-status="manual"]{border-bottom:3px double #6f4488;background:#efe2f5}
+.restoration-mark:focus-visible{outline:2px solid #273749;outline-offset:2px}
+.restoration-dialog{width:min(34rem,calc(100% - 24px));max-height:calc(100dvh - 24px);margin:auto;overflow:auto;border:1px solid #b8d9d7;border-radius:12px;padding:20px}
+.restoration-dialog::backdrop{background:#182c3f80}
+.restoration-form{display:grid;gap:12px}
+.restoration-form p{white-space:pre-wrap;overflow-wrap:anywhere}
+.restoration-form label{display:grid;gap:4px;min-width:0}
+.restoration-form select,.restoration-form textarea{width:100%;font:inherit}
+.restoration-actions{display:flex;flex-wrap:wrap;gap:8px}
+.restoration-export-notice{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

@@ -1,10 +1,10 @@
 import type { RestorationObserver } from './restoration-spans';
-import {dateMarkerSpan,hasDateMarker} from './date-markers';
+import {dateMarkerSpan,hasDateMarker,type MarkerStyle} from './date-markers';
 /** Locale-independent calendar-day shifting. Never use local timestamps or Date.parse. */
 export type DateLanguage='de'|'en'|'fr'|'es'|'ru';
 import {resolveNumericDateOrder,usesLocalePolicy,type NumericDateOrder,type FixedDateOrder} from './date-locale';
 export type {NumericDateOrder} from './date-locale';
-export interface DateOptions{numericOrder?:NumericDateOrder;restoreDerivedDates?:boolean;requireDerivedMarkers?:boolean;shiftedIsos?:readonly string[]}
+export interface DateOptions{numericOrder?:NumericDateOrder;restoreDerivedDates?:boolean;requireDerivedMarkers?:boolean;shiftedIsos?:readonly string[];markerStyle?:MarkerStyle}
 interface ResolvedDateOptions extends DateOptions{resolvedOrder:FixedDateOrder;ledger?:ReadonlySet<string>;shortLedger?:ReadonlySet<string>}
 type Style='iso'|'numeric'|'day-first'|'month-first';
 export interface DateMatch{
@@ -291,7 +291,7 @@ export function restoreShiftedDates(
       continue;
     }
     const known=shortMatches.length===1||knownDates.has(match.iso);
-    if(options.requireDerivedMarkers&&!known&&!hasDateMarker(source,match.start,match.end)){
+    if(options.requireDerivedMarkers&&!known&&!hasDateMarker(source,match.start,match.end,options.markerStyle)){
       text+=source.slice(pos,match.start);
       observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+match.text.length,restored:false});
       text+=match.text;
@@ -300,9 +300,9 @@ export function restoreShiftedDates(
       continue;
     }
     const original=shiftIsoDay(shortMatches[0]??match.iso,-offset);
-    const span=original?dateMarkerSpan(source,match.start,match.end):match;
+    const span=original?dateMarkerSpan(source,match.start,match.end,options.markerStyle):match;
     text+=source.slice(pos,span.start);
-    if(original){const value=formatLike(original,match);observe?.({start:span.start,end:span.end,outputStart:text.length,outputEnd:text.length+value.length,restored:true});text+=value;changed++;}
+    if(original){const value=formatLike(original,match);observe?.({start:span.start,end:span.end,outputStart:text.length,outputEnd:text.length+value.length,restored:true,derived:!known});text+=value;changed++;}
     else{
       observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+match.text.length,restored:false});
       text+=match.text;

@@ -9,16 +9,29 @@ export function isClinicalAbbreviation(value:string):boolean{
 // containing a medical syllable or a street suffix.
 const ordinaryClinicalWords=new Set('beatmungsentwöhnungsversuch beatmungsentwöhnung beatmungsversuch atemweg atemwege zugangsweg transportweg infusionsweg applikationsweg bewegung stuhlgang'.split(' '));
 export const isClinicalOrdinaryWord=(value:string):boolean=>ordinaryClinicalWords.has(value.normalize('NFC').toLocaleLowerCase('de'));
-const measurementLabel=/(?:^|[^\p{L}\p{N}])(?:Hb|Hämoglobin|Hkt|Hämatokrit|Leukozyten|Thrombozyten|CRP|PCT|Natrium|Kalium|Calcium|Magnesium|Phosphat|Na|K|Ca|Mg|Kreatinin|Creatinin|Harnstoff|Bilirubin|Laktat|Lactat|Glukose|Glucose|Blutzucker|BZ|INR|Quick|a?PTT|TSH|GOT|GPT|AST|ALT|GGT|LDH|CK|Troponin|BNP|NT-proBNP|eGFR|GFR|pH|pCO2|pO2|PaCO2|PaO2|SpO2|SaO2|FiO2|PEEP|Blutdruck|BD|RR|MAP|Puls|Herzfrequenz|Atemfrequenz|Temperatur|hemoglobin|haemoglobin|hematocrit|haematocrit|platelets|leukocytes|leucocytes|white blood cells|sodium|potassium|creatinine|urea|lactate|blood glucose|blood pressure|heart rate|respiratory rate|temperature|hémoglobine|plaquettes|leucocytes|créatinine|glycémie|pression artérielle|hemoglobina|plaquetas|leucocitos|sodio|potasio|creatinina|glucemia|presión arterial)\s*(?:[:=]\s*|(?:liegt bei|beträgt|von|bei|is|was|at|of|de)\s+)?$/iu;
-const labUnit=/^[ \t]*(?:(?:[µμu]mol|mmol|mol|mg|g|[µμu]g|ng|pg|U|IU|IE|kU|mU|G|T)[ \t]*\/[ \t]*(?:[dDmMµμu]?[lL])|mmHg|kPa|\/[µμu][lL]|°[CF])(?![\p{L}\p{N}])/u;
+const measurementLabel=/(?:^|[^\p{L}\p{N}])(?:Dosis|Dosierung|dose|Hb|Hämoglobin|Hkt|Hämatokrit|Leukozyten|Thrombozyten|CRP|PCT|Natrium|Kalium|Calcium|Magnesium|Phosphat|Na|K|Ca|Mg|Kreatinin|Creatinin|Harnstoff|Bilirubin|Laktat|Lactat|Glukose|Glucose|Blutzucker|BZ|INR|Quick|a?PTT|TSH|GOT|GPT|AST|ALT|GGT|LDH|CK|Troponin|BNP|NT-proBNP|eGFR|GFR|pH|pCO2|pO2|PaCO2|PaO2|SpO2|SaO2|FiO2|PEEP|Blutdruck|BD|RR|MAP|Puls|Herzfrequenz|Atemfrequenz|Temperatur|hemoglobin|haemoglobin|hematocrit|haematocrit|platelets|leukocytes|leucocytes|white blood cells|sodium|potassium|creatinine|urea|lactate|blood glucose|blood pressure|heart rate|respiratory rate|temperature|hémoglobine|plaquettes|leucocytes|créatinine|glycémie|pression artérielle|hemoglobina|plaquetas|leucocitos|sodio|potasio|creatinina|glucemia|presión arterial)\s*(?:[:=]\s*|(?:liegt bei|beträgt|von|bei|is|was|at|of|de)\s+)?$/iu;
+const labUnit=/^[ \t]*(?:(?:[µμu]mol|mmol|mol|mg|g|[µμu]g|ng|pg|U|IU|IE|kU|mU|G|T)[ \t]*\/[ \t]*(?:[dDmMµμu]?[lL])|(?:mg|g|[µμu]g|ng|mmol|ml|mL|l|L|IE|IU)[ \t]*\/[ \t]*(?:kg|h|min|d)|mmHg|kPa|\/[µμu][lL]|°[CF])(?![\p{L}\p{N}])/u;
 export function isClinicalMeasurement(source:string,start:number,end:number):boolean{
   const before=source.slice(Math.max(0,start-80),start);
   const after=source.slice(end,end+40);
   if(measurementLabel.test(before)||labUnit.test(after))return true;
+  const trend=/\d+(?:[,.]\d+)?[ \t]*(?:→|->|auf|to|a)[ \t]*$/iu.exec(before);
+  if(trend && measurementLabel.test(before.slice(0,trend.index)))return true;
   // Both components of a labelled blood pressure or lab ratio.
   const numerator=/\d+(?:[,.]\d+)?\s*\/\s*$/u.exec(before);
   if(numerator && measurementLabel.test(before.slice(0,numerator.index)))return true;
   // The numerator of an unlabelled blood pressure inherits the unit of the denominator.
   if(/^[ \t]*\/[ \t]*\d+(?:[,.]\d+)?[ \t]*(?:mmHg|kPa)(?![\p{L}\p{N}])/u.test(after))return true;
+  return false;
+}
+
+// Protect a word only in an identifiable medical expression. Eponyms
+// outside these contexts can still refer to real people or places.
+const clinicalPhrases=/\b(?:Morbus[ \t]+Parkinson|Parkinson[- \t]+(?:Syndrom|Krankheit|disease)|Glasgow[- \t]+Coma[- \t]+Scale|Berlin[- \t]+(?:Definition|criteria|Kriterien)|Wells[- \t]+(?:Score|criteria|Kriterien)|Child[-‑– \t]+Pugh(?:[- \t]+(?:Score|Klasse))?|Ringer[- \t]+(?:Laktat|Lactat|Lactate|Lösung|solution)|Mayo[- \t]+(?:Score|Klassifikation)|Wells\s*:\s*\d+(?:[,.]\d+)?)/giu;
+export function isClinicalTerm(source:string,start:number,end:number):boolean{
+  const left=Math.max(0,start-48);
+  for(const match of source.slice(left,end+48).matchAll(clinicalPhrases)){
+    if(left+match.index<end && start<left+match.index+match[0].length)return true;
+  }
   return false;
 }

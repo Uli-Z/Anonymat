@@ -1,44 +1,35 @@
-# Anonymat 2.1.0-alpha.6
-
-Sechste Alpha zur praktischen Abnahme / Sixth preview for practical acceptance testing. Stable 2.0.1 remains unchanged.
+# Anonymat 2.1.0-alpha.8
 
 ## Deutsch
 
-Diese Version konzentriert sich auf zuverlässigeres Arbeiten mit längeren medizinischen und allgemeinen Texten, weniger Unterbrechungen und sicherere Rückübersetzung.
+Alpha 8 ist eine Vorabversion zur Erprobung der transparenten Rückübersetzung und der verbesserten Erkennung.
 
-- **Erkennung:** Verbesserte Anreden, Namen mit Initialen, Namensbestandteile und Bindestrich-Komposita. Medizinische Kürzel und typische Laborwerte werden besser vor versehentlichen Ersetzungen geschützt. Unsichere Namen bleiben Vorschläge.
-- **Prüfung:** Keine automatisch aufspringenden Sammeldialoge mehr. Offene Vorschläge lassen sich einzeln, gemeinsam oder nach Kategorie übernehmen; auch einzelne Fundstellen in einer Textauswahl lassen sich bearbeiten.
-- **Zahlen:** Konfigurierbare Grenze für kleine ganze Zahlen; automatische Zahlenerkennung separat abschaltbar. Manuelle Markierungen bleiben möglich.
-- **Datumsverschiebung:** Auch einzelne Monatsnamen werden berücksichtigt. Verschobene Kalenderdaten werden in eckigen Klammern ausgegeben. Verbesserte Rückführung mehrsprachiger Datumsangaben; mehrdeutige oder neu hinzugekommene unmarkierte Angaben bleiben sichtbar zur Kontrolle. Fehlende Angaben in gekürzten KI-Antworten sind nicht automatisch ein Fehler.
-- **KI-Anweisung:** Optionaler englischer Kopierhinweis mit Beispielen passend zu den tatsächlich verwendeten Ersetzungsarten. Standardmäßig deaktiviert. Die Einstellung wird zusätzlich lokal in IndexedDB gespeichert.
-- **Lokales Lernen:** Dauerhaftes Merken unmittelbar bei der Markierung wählen, ohne zusätzlichen Dialog. Die Speicherung von Originalbegriffen wird ausdrücklich kenntlich gemacht; gespeicherte Regeln können gelöscht werden.
-- **Versionsprüfung:** Im About-Dialog auf Wunsch nach stabilen Versionen oder Vorabversionen suchen. Nur ein ausdrücklicher Klick löst eine öffentliche GitHub-Abfrage aus; keine Texte, Ersetzungen oder gelernten Begriffe werden übertragen.
-- **Stabilität:** Zusätzliche automatische Tests für Namen, klinische Werte, Datumsformate, Rückübersetzung, Speicherfehler, Bedienung und Offline-Nutzung.
+- **Nachvollziehbare Rückübersetzung.** Fundstellen sind in der KI-Antwort und im Ergebnis als wiederhergestellt, abgeleitet, prüfbedürftig oder manuell bearbeitet gekennzeichnet. Die Markierung öffnet die Zuordnung. Einzelne Stellen können auf den KI-Text zurückgesetzt, einer anderen Zuordnung zugewiesen oder frei korrigiert werden. Beim Kopieren gilt der bearbeitete Text.
+- **Datumsangaben.** Bekannte verschobene Daten werden auch ohne Klammern zurückgeführt. Neue Daten werden nur mit eindeutiger Markierung abgeleitet. Unabhängige und mehrdeutige Daten bleiben zur Prüfung stehen. Gekürzte KI-Antworten dürfen Platzhalter auslassen.
+- **Erkennung.** Mehrteilige Namen behalten bei synthetischen Ersetzungen nur Namenspartikeln wie „von“ oder „de“. Eindeutige Namensvarianten, zusätzliche strukturierte Kennungen und Kontextregeln für medizinische Fachbegriffe und Messwerte verbessern die Erkennung. Sichtbare Reste überlappender Fundstellen werden zur Prüfung angeboten.
+- **Offline-Nutzung.** Die Anwendung bleibt eine einzelne HTML-Datei. Texte, Zuordnungen und Korrekturen bleiben im aktuellen Fenster. Bewusst gemerkte Originalbegriffe liegen unverschlüsselt im jeweiligen Browserprofil. Der optionale Versionscheck fragt ausschließlich öffentliche Release-Daten bei GitHub ab.
 
-**Prüfstatus:** Der zugrunde liegende Entwicklungsstand hat in beiden Wörterbuchvarianten die Typprüfung, 296 Unit-Tests, den Single-HTML-Build und 62 Browsertests bestanden ([CI](https://github.com/Uli-Z/Anonymat/actions/runs/46965865784)). Die Veröffentlichung des versionierten Builds setzt erneut erfolgreiche Prüfungen beider Wörterbuchvarianten voraus. Alle Testtexte sind synthetisch.
+**Grenzen.** Automatische Erkennung und Rückführung können Informationen übersehen oder falsch zuordnen. Eine neu geschriebene Angabe kann mit einem exportierten Pseudonym oder verschobenen Datum identisch sein. Vor einer Weitergabe den gesamten Text prüfen. Browser- und IT-Richtlinien können dauerhaft gemerkte Begriffe löschen oder deren Zugriff einschränken.
 
-**Bekannte Einschränkungen:** Keine garantierte Anonymisierung. Automatische Erkennung und Rückführung können unvollständig sein; sämtliche Ergebnisse vor einer Weitergabe prüfen. Dauerhaft gemerkte Originalbegriffe liegen unverschlüsselt im Browserprofil. Lokale Speicherung kann je nach Browser, Datei-URL oder administrativen Vorgaben verloren gehen; vollständige Texte und Zuordnungstabellen werden nicht dauerhaft gespeichert. Die Versionsprüfung benötigt optional Internetzugang. Dies ist eine Alpha, keine stabile Freigabe.
+**Freigabeprüfung.** Die Veröffentlichung setzt erfolgreiche Typprüfung, synthetische Regressionstests, einen Einzeldatei-Build und Browsertests mit kleinen und vollständigen Wörterbüchern voraus.
 
 ## English
 
-This preview focuses on reliable everyday use, fewer interruptions, and safer restoration of edited or translated texts.
+Alpha 8 is a preview release for testing reviewable restoration and improved detection.
 
-- **Detection:** Improved salutations, initials, name boundaries and hyphenated compounds. Better protection against accidental masking of medical abbreviations and common lab values. Uncertain names remain review suggestions.
-- **Review:** No automatic batch-review popups. Accept suggestions individually, together, or by category; edit even a single finding in a selection.
-- **Numbers:** Configurable small-integer threshold and independent automatic number detection; manual markings remain possible.
-- **Dates:** Standalone month names are supported; shifted calendar dates appear in square brackets. Improved multilingual restoration, with ambiguous or new unmarked dates left visible for review. Omissions in shortened AI responses are not treated as errors by themselves.
-- **AI guidance:** Optional English clipboard instructions tailored to the replacement modes actually used, off by default. The preference is additionally stored in local IndexedDB.
-- **Local learning:** Explicitly choose permanent remembering at the point of marking, without a second dialog. Storage of original terms is clearly disclosed, and saved rules can be deleted.
-- **Version check:** Manually check stable releases or prereleases in About. Only an explicit click queries public GitHub release metadata; no text, mappings or remembered terms are transmitted.
-- **Reliability:** Expanded automated regression coverage for names, clinical values, dates, restoration, storage failures, usability and offline operation.
+- **Reviewable restoration.** Highlights distinguish restored, derived, unresolved and manually edited occurrences in the AI reply and the result. Select a highlight to inspect its mapping, keep the AI wording, choose a different mapping or edit the occurrence directly. Copy uses the edited result.
+- **Dates.** Known shifted dates can be reversed with or without delimiters. New dates require an unambiguous marker for derivation. Independent or ambiguous dates stay visible for review. Shortened AI replies may omit placeholders.
+- **Detection.** Synthetic replacements for multipart names retain only name particles such as “von” or “de”. Clear spelling variants, additional structured identifiers and context rules for clinical terms and measurements improve detection. Visible remnants of overlapping findings are offered for review.
+- **Offline use.** The app remains a single HTML file. Texts, mappings and corrections stay in the current window. Explicitly remembered terms are stored unencrypted in the browser profile. The optional update check only requests public release information from GitHub.
 
-**Verification:** The underlying development commit passed type checks, 296 unit tests, standalone HTML build and 62 browser tests in both dictionary configurations ([CI](https://github.com/Uli-Z/Anonymat/actions/runs/46965865784)). Publishing the versioned build requires fresh successful checks in both configurations. All test documents are synthetic.
+**Limitations.** Automatic detection and restoration can miss or misidentify information. Newly written text may coincide with an exported alias or shifted date. Review the whole document before sharing. Browser or IT policies may remove access to remembered terms.
 
-**Known limitations:** Pseudonymization is not guaranteed anonymization. Detection and restoration may be incomplete; always review the entire output before external use. Explicitly remembered original terms are stored unencrypted in the browser profile. Browser, file-URL and administrative storage restrictions may cause loss of local preferences. Complete documents and replacement mappings are not persistently stored. The optional update check requires internet access. This remains an alpha preview, not a stable release.
+**Release verification.** Publication requires passing type checks, synthetic regression tests, the standalone HTML build and browser tests with both bundled and full dictionaries.
 
 ## Download / Herunterladen
 
-Download `anonymat-2.1.0-alpha.6.html` and open it directly in a modern browser. No installation required. A SHA-256 checksum is provided alongside the HTML.
+Open `anonymat-2.1.0-alpha.8.html` in a modern browser. / `anonymat-2.1.0-alpha.8.html` in einem aktuellen Browser öffnen.
 
-Stable: https://uli-z.github.io/Anonymat/
-Alpha: https://uli-z.github.io/Anonymat/alpha/
+Die SHA-256-Prüfsumme liegt beim Download. / A SHA-256 checksum accompanies the download.
+
+[Stable / Stabil](https://uli-z.github.io/Anonymat/) · [Preview / Vorschau](https://uli-z.github.io/Anonymat/alpha/)
