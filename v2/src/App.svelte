@@ -1044,8 +1044,10 @@
     }
     const snapshot=captureExport();
     const job=latestJob;
+    const generation=editorGeneration;
     clearMaskedCopyFeedback();
     const success=await copy(clipboardText(presented.text,includeAIInstructions,instructionModes(presented),markerStyle),'Pseudonymisierter Text',false);
+    if(generation!==editorGeneration)return;
     if(success)exportSnapshot=snapshot;
     if(job!==latestJob)return;
     maskedCopyFeedback=success?'success':'error';
@@ -1357,7 +1359,7 @@
       <section class="panel" aria-labelledby="restored-title">
         <div class="panel-heading">
           <div><h3 id="restored-title">{t("Wiederhergestellter Text")}</h3></div>
-          <button class="secondary-button" type="button" disabled={!reply.trim()} onclick={() => copy(correctedText, 'Wiederhergestellter Text')}>⧉ {t('Kopieren')}</button>
+          <button class="secondary-button" type="button" disabled={!correctedText.trim()} onclick={() => copy(correctedText, 'Wiederhergestellter Text')}>⧉ {t('Kopieren')}</button>
         </div>
         <div class="restore-preview">{#if reply.trim()}{@render markedText(false)}{:else}<span class="preview-empty">{t("Die Rückübersetzung wird hier angezeigt.")}</span>{/if}</div>
         {#if replySnapshot && exportSnapshot && replySnapshot!==exportSnapshot}
@@ -1390,7 +1392,7 @@
       {#if selectedChange}
         <form method="dialog" class="restoration-form">
           <h3 id="restoration-dialog-title">{t(restoreLabels[selectedChange.status])}</h3>
-          <p><strong>{t("Antwort der KI")}</strong><br>{reply.slice(selectedChange.start,selectedChange.end)}</p>
+          <p><strong>{t("Antwort der KI")}</strong><br><span>{reply.slice(selectedChange.start,selectedChange.end)}</span></p>
           <label>{t("Text an dieser Stelle")}
             <textarea rows="3" bind:value={correctionDraft}></textarea>
           </label>

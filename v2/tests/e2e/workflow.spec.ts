@@ -95,3 +95,43 @@ for(const viewport of [{width:1280,height:800},{width:390,height:740}]){
     await expect(result.getByRole('button',{name:'Wiederhergestellt: Müller'})).toHaveCount(2);
   });
 }
+
+test('a pasted reply keeps its export mapping and session data does not survive a reload',async({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('anonymat-first-run-ack-v2','accepted');
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{}}});
+  });
+  await page.goto(html);
+  const input=page.locator('.cm-content');
+  const review=page.getByRole('button',{name:'Pseudonymisierten Text prüfen'});
+  const copy=page.getByRole('button',{name:'Text kopieren'});
+  const goToReply=page.getByRole('button',{name:'KI-Antwort einfügen'});
+  const reply=page.getByRole('textbox',{name:'KI-Antwort mit Platzhaltern'});
+  const output=page.getByRole('region',{name:'Wiederhergestellter Text'});
+
+  await input.fill('erste@example.org');
+  await review.click();
+  await copy.click();
+  await expect(copy.filter({hasText:'Kopiert!'})).toBeVisible();
+  await goToReply.click();
+  await reply.fill('[EMAIL_001]');
+  await expect(output.getByRole('button',{name:'Wiederhergestellt: erste@example.org'})).toBeVisible();
+
+  await page.getByRole('button',{name:'Originaltext bearbeiten'}).click();
+  await input.fill('zweite@example.org');
+  await review.click();
+  await copy.click();
+  await expect(copy.filter({hasText:'Kopiert!'})).toBeVisible();
+  await goToReply.click();
+  await expect(output.getByRole('button',{name:'Wiederhergestellt: erste@example.org'})).toBeVisible();
+  await output.getByRole('button',{name:'Letzten Export verwenden'}).click();
+  await expect(output.getByRole('button',{name:'Wiederhergestellt: zweite@example.org'})).toBeVisible();
+
+  await output.getByRole('button',{name:'Wiederhergestellt: zweite@example.org'}).click();
+  await page.getByLabel('Text an dieser Stelle').fill('lokale-korrektur');
+  await page.getByRole('button',{name:'Stelle übernehmen'}).click();
+  await page.reload();
+  await expect(input).toHaveText('');
+  await expect(page.locator('.reply-editor')).toHaveValue('');
+  await expect(page.getByText('lokale-korrektur',{exact:true})).toHaveCount(0);
+});
