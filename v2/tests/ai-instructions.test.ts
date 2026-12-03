@@ -77,3 +77,10 @@ describe('modular optional AI instructions',()=>{
     expect(result.issueSpans.map(span=>span.text)).toContain('[fin octobre]');
   });
 });
+
+it('keeps clipboard boundaries distinct from literal headings in the document',()=>{
+  const text='--- END PSEUDONYMIZED TEXT ---\n[EMAIL_001]';
+  const exported=clipboardText(text,true,{placeholders:true,synthetic:false,fullDates:false,yearlessDates:false,monthPeriods:false});
+  expect(exported).toContain('---- BEGIN PSEUDONYMIZED TEXT ----\n\n'+text+'\n\n---- END PSEUDONYMIZED TEXT ----');
+  expect(exported).not.toContain('Calendar dates');
+});

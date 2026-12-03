@@ -8,7 +8,7 @@ import {dateMarkerSpan,hasDateMarker,type MarkerStyle} from './date-markers';
  * Their exact interval and original wording are retained locally for restoration.
  * Other incomplete expressions still use reversible tokens.
  */
-import { isClinicalMeasurement } from './clinical-context';
+import { isClinicalMeasurement, isClinicalTerm } from './clinical-context';
 import {isEnglishDateContext,resolveNumericDateOrder,usesLocalePolicy,type FixedDateOrder} from './date-locale';
 import {
   MONTHS, SHORT_MONTHS, scanDates, shiftIsoDay, calendarDayDifference,
@@ -235,6 +235,7 @@ export function scanPartialDates(source:string,options:PartialDateOptions={}):Pa
     // Reject incomplete prefixes of full calendar dates, including bad dates.
     const end=start+body.length;
     if(overlapsFull(start,end))continue;
+    if(isClinicalTerm(source,start,end))continue;
     if(scanner.kind.startsWith('numeric-') && isClinicalMeasurement(source,start,end))continue;
     const parsed=getParsed(source,scanner.kind,body,start,options,resolvedOrder,knownDayMonths,englishContext);
     if(parsed)proposals.push(parsed);
@@ -440,22 +441,26 @@ export function restoreShiftedPartialDates(
     if(!originalIso && !ambiguousKnown && match.precision==='day-month' && canDerive && mayDerive && derivationAnchors.length){
       // Pick a valid calendar year closest to known shifted days, handling
       // Feb 29 and New Year's crossings without a current-year assumption.
-      let best:{iso:string;distance:number}|null=null;
+      let distance=Infinity;
+      const inverseDays=new Map<string,string>();
       for(const year of years){
         const candidate=shiftIsoDay(String(year).padStart(4,'0')+'-'+dayMonth,0);
         if(!candidate)continue;
-        const distance=Math.min(...derivationAnchors.map(anchor=>
-          Math.abs(calendarDayDifference(anchor,candidate)??Infinity)
-        ));
-        if(!best || distance<best.distance)best={iso:candidate,distance};
+        const closest=derivationAnchors.reduce((nearest,anchor)=>
+          Math.min(nearest,Math.abs(calendarDayDifference(anchor,candidate)??Infinity)),Infinity);
+        const inverse=shiftIsoDay(candidate,-(offset as number));
+        if(!inverse||closest>distance)continue;
+        if(closest<distance)inverseDays.clear();
+        distance=closest;
+        inverseDays.set(key(inverse),inverse);
       }
-      originalIso=best?shiftIsoDay(best.iso,-(offset as number)):null;
+      if(inverseDays.size===1)originalIso=[...inverseDays.values()][0];
     }
     const span=originalIso?dateMarkerSpan(source,match.start,match.end,options.markerStyle):match;
     text+=source.slice(pos,span.start);
     if(originalIso){
       const value=formatPartialLike(originalIso,match);
-      observe?.({start:span.start,end:span.end,outputStart:text.length,outputEnd:text.length+value.length,restored:true});
+      observe?.({start:span.start,end:span.end,outputStart:text.length,outputEnd:text.length+value.length,restored:true,derived:!known});
       text+=value;
       changed++;
     }else{

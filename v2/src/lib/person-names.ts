@@ -1,5 +1,5 @@
 import { isClinicalAbbreviation, isClinicalOrdinaryWord } from './clinical-context';
-import { findTerms } from './term-index';
+import { findTerms, foldName } from './term-index';
 import givenNames from '../data/given-names.json';
 import familyNames from '../data/family-names.json';
 
@@ -47,6 +47,15 @@ const horizontal = String.raw`[\t \u00a0\u202f]`;
 // Apostrophes and hyphens inside names are permitted, not trailing punctuation.
 const nameWord = String.raw`\p{Lu}(?:[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*|['’-][\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*)`;
 const namePart = String.raw`(?:(?:von|van|de|zu|del|da|di)(?:${horizontal}+(?:der|den|dem|la|le))?${horizontal}+)?${nameWord}`;
+const particle=/^(?:von|van|de|zu|del|da|di)[ \t]/u;
+const nextName=new RegExp(String.raw`^(${horizontal}+)(${nameWord})`,'u');
+function extendParticleName(text:string,start:number,name:string):string{
+  if(!name.split(/[ \t]+/u).some(part=>/^(?:von|van|de|zu|del|da|di)$/u.test(part)))return name;
+  const next=nextName.exec(text.slice(start+name.length,start+name.length+64));
+  if(next && surnames.has(fold(next[2]))&&!blockedName(next[2]))return name+next[0];
+  return name;
+}
+
 
 export const bundledGivenNameCount=givenNames.length;
 export const bundledFamilyNameCount=familyNames.length;
@@ -83,6 +92,13 @@ function oneEditApart(a:string,b:string):boolean {
   }
   return edits+(a.length-i)+(b.length-j)===1;
 }
+function plausibleNameVariant(a:string,b:string):boolean{
+  if(oneEditApart(a,b))return true;
+  if(a.length!==b.length||a===b)return false;
+  let index=0;
+  while(a[index]===b[index])index++;
+  return a[index]===b[index+1]&&a[index+1]===b[index]&&a.slice(index+2)===b.slice(index+2);
+}
 function looksLikeGivenNameTypo(value:string):boolean {
   const key=fold(value);
   return key.length>=4 && [...frequentFirst].some(name=>oneEditApart(key,name));
@@ -113,8 +129,14 @@ function variants(value:string):string[]{
 export function scanPersonNames(text:string):NameHit[]{
   const hits:NameHit[]=[];
   const learned=new Set<string>();
+  const anchoredSurnames=new Set<string>();
   const add=(value:string,start:number,kind:NameHit['kind']='PERSON'):void=>{
+    if(kind==='PERSON')value=extendParticleName(text,start,value);
     hits.push({start,text:value,kind,confidence:'certain'});
+    if(kind!=='FIRST_NAME'){
+      const surname=fold(stemSurname(value.trim().split(/\s+/u).at(-1)!));
+      if(surname.length>=5)anchoredSurnames.add(surname);
+    }
     for(const form of variants(value))if(form.length>2)learned.add(form);
   };
   for(const match of text.matchAll(initialSalutation)){
@@ -130,7 +152,7 @@ export function scanPersonNames(text:string):NameHit[]{
     const secondIsName=second && !blockedName(second) && (
       (firstNames.has(fold(first)) && (!surnames.has(fold(first))||frequentFirst.has(fold(first))))||compoundGiven||internationalInitial
       ||(!surnames.has(fold(first)) && surnames.has(fold(second)))
-      || /^(?:von|van|de|zu|del|da|di)\s/u.test(second));
+      || particle.test(second));
     const name=secondIsName?first+space+second:first;
     add(name,match.index+prefix.length);
   }
@@ -181,19 +203,30 @@ export function scanPersonNames(text:string):NameHit[]{
         add(name,match.index);
     }
   }
-  for(const match of findTerms(text,[...learned])){
+  const exactNames=new Set([...learned].map(fold));
+  const spellings=new Map<string,Set<string>>();
+  for(const name of learned){
+    const key=foldName(name);
+    const group=spellings.get(key)??new Set<string>();
+    group.add(fold(name));
+    spellings.set(key,group);
+  }
+  for(const match of findTerms(text,[...learned],foldName)){
     if(blockedName(match.text))continue;
     const before=text.slice(Math.max(0,match.start-70),match.start);
     const after=text.slice(match.end,match.end+70);
     if(ambiguousNames.has(fold(match.text)) && !explicitPersonBefore.test(before)
       && (articleBefore.test(before)||(!/^\p{Lu}/u.test(match.text)&&!strongPersonalVerb.test(after))))continue;
-    hits.push({start:match.start,text:match.text,kind:'PERSON',confidence:'certain'});
+    const exact=exactNames.has(fold(match.text));
+    const unique=spellings.get(foldName(match.term))?.size===1;
+    hits.push({start:match.start,text:match.text,kind:'PERSON',confidence:exact||unique?'certain':'review'});
   }
 
   // Skip tokens already covered by a stronger contextual or learned match.
   const covered=hits.map(hit=>({start:hit.start,end:hit.start+hit.text.length}))
     .sort((a,b)=>a.start-b.start);
   let coveredIndex=0;
+  const surnameVariants=[...anchoredSurnames];
   for(const match of text.matchAll(wordPattern)){
     const start=match.index;
     if(start===undefined)continue;
@@ -210,6 +243,9 @@ export function scanPersonNames(text:string):NameHit[]{
       const compound=/^(\p{Lu}[\p{L}\p{M}]{2,})(?:familie|haushalt|ehepaar|-[Ff]amilie|-[Hh]aushalt|-[Ee]hepaar)$/u.exec(name);
       if(compound&&!blockedName(compound[1])&&(frequentLast.has(fold(compound[1]))||learned.has(compound[1])))
         hits.push({start,text:compound[1],kind:'LAST_NAME',confidence:'review'});
+      else if(key.length>=5 && strongPersonalVerb.test(text.slice(end,end+70))
+        && surnameVariants.some(surname=>plausibleNameVariant(key,surname)))
+        hits.push({start,text:name,kind:'LAST_NAME',confidence:'review'});
       continue;
     }
     const before=text.slice(Math.max(0,start-70),start);

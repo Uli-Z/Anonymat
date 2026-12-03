@@ -51,3 +51,47 @@ for(const viewport of [{width:1280,height:800},{width:390,height:740}]){
     await expect(next).toBeDisabled();
   });
 }
+
+for(const viewport of [{width:1280,height:800},{width:390,height:740}]){
+  test('per-occurrence restoration review and clipboard at '+viewport.width,async({page})=>{
+    await page.setViewportSize(viewport);
+    await page.addInitScript(()=>{
+      localStorage.setItem('anonymat-first-run-ack-v2','accepted');
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async(value:string)=>{
+        document.body.dataset.clipboard=value;
+      }}});
+    });
+    await page.goto(html);
+    await page.locator('.cm-content').fill('Frau Müller; Kontakt test@example.org.');
+    await page.getByRole('button',{name:'Pseudonymisierten Text prüfen'}).click();
+    await page.getByRole('button',{name:'Text kopieren'}).click();
+    await page.getByRole('button',{name:'KI-Antwort einfügen'}).click();
+    const reply=page.getByRole('textbox',{name:'KI-Antwort mit Platzhaltern'});
+    const answer='[PERSON_001]; [PERSON_001]; [PERSON_999].'+'\nBefund.'.repeat(120);
+    await reply.fill(answer);
+    const result=page.getByRole('region',{name:'Wiederhergestellter Text'});
+    await expect(result.getByRole('button',{name:'Wiederhergestellt: Müller'})).toHaveCount(2);
+    await expect(result.getByRole('button',{name:'Zu prüfen: [PERSON_999]'})).toBeVisible();
+    await expect(result.getByText('Nicht wiedergefunden:',{exact:false})).toHaveCount(0);
+    await page.getByRole('button',{name:'Markierungen'}).click();
+    const input=page.getByRole('region',{name:'Antwort der KI'});
+    await input.getByRole('button',{name:'Wiederhergestellt: [PERSON_001]'}).nth(1).click();
+    const dialog=page.getByRole('dialog',{name:'Wiederhergestellt'});
+    await expect(dialog.getByText('[PERSON_001]',{exact:true})).toBeVisible();
+    await dialog.getByLabel('Zuordnung auswählen').selectOption({label:'[EMAIL_001] → test@example.org'});
+    await expect(dialog.getByLabel('Text an dieser Stelle')).toHaveValue('test@example.org');
+    await dialog.getByLabel('Text an dieser Stelle').fill('Meier');
+    await dialog.getByRole('button',{name:'Stelle übernehmen'}).click();
+    await result.getByRole('button',{name:'Kopieren'}).click();
+    await expect(page.locator('body')).toHaveAttribute('data-clipboard',answer.replace('[PERSON_001]; [PERSON_001]','Müller; Meier'));
+    await page.getByRole('button',{name:'Markierungen'}).click();
+    await reply.fill('Befund: '+answer);
+    await expect(result.getByRole('button',{name:'Manuell bearbeitet: Meier'})).toBeVisible();
+    await result.getByRole('button',{name:'Manuell bearbeitet: Meier'}).click();
+    await page.getByRole('button',{name:'KI-Text beibehalten'}).click();
+    await expect(result.getByRole('button',{name:'Manuell bearbeitet: [PERSON_001]'})).toBeVisible();
+    await result.getByRole('button',{name:'Manuell bearbeitet: [PERSON_001]'}).click();
+    await page.getByRole('button',{name:'Automatische Zuordnung'}).click();
+    await expect(result.getByRole('button',{name:'Wiederhergestellt: Müller'})).toHaveCount(2);
+  });
+}

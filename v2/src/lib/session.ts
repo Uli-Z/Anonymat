@@ -1,5 +1,5 @@
 import type { NumericDateOrder } from './dates';
-import { scanDocument, overlaps, type Finding, type Kind } from './detect';
+import { findReviewRemainders, overlaps, type Finding, type Kind } from './detect';
 import type { LearnedRule } from './learned-rules';
 import type { DetectionSettings } from './detect-types';
 
@@ -35,18 +35,16 @@ export function reviewDocument(
 ): ReviewedDocument {
   // Resolve collisions first: disabling IBAN or DATE must not reveal their
   // constituent digits as automatic NUMBER replacements.
-  const findings = scanDocument(source, manualAnchors, numericOrder, enableCities, learnedRules,
-    enabledKinds.NUMBER === true,enabledKinds.smallIntegerLimit).filter(hit => hit.origin === 'manual' || enabledKinds[hit.kind] !== false);
   const excluded=new Set(ignoredTerms.map(term=>term.normalize('NFC').toLocaleLowerCase('de')));
-  const active = findings.filter(hit =>
-    (hit.origin==='manual' || hit.confidence!=='review')
+  const enabled=(hit:Finding)=>hit.origin==='manual'||enabledKinds[hit.kind]!==false;
+  const eligible=(hit:Finding)=>enabled(hit)
     && !excluded.has(hit.text.normalize('NFC').toLocaleLowerCase('de'))
-    && !ignoredPlaces.some(place => overlaps(place, hit))
-  );
-  const activeIds = new Set(active.map(hit=>hit.id));
-  const pending=findings.filter(hit=>hit.confidence==='review' && !activeIds.has(hit.id)
-    && !excluded.has(hit.text.normalize('NFC').toLocaleLowerCase('de'))
-    && !ignoredPlaces.some(place=>overlaps(place,hit)));
+    && !ignoredPlaces.some(place=>overlaps(place,hit));
+  const findings=findReviewRemainders(eligible,source,manualAnchors,numericOrder,enableCities,
+    learnedRules,enabledKinds.NUMBER===true,enabledKinds.smallIntegerLimit).filter(enabled);
+  const active=findings.filter(hit=>(hit.origin==='manual'||hit.confidence!=='review')&&eligible(hit));
+  const pending=findings.filter(hit=>hit.confidence==='review'&&hit.origin!=='manual'&&eligible(hit));
+  const activeIds=new Set(active.map(hit=>hit.id));
   const map = new Map<string,TermGroup>();
   for(const hit of findings){
     const key=hit.kind+':'+hit.text.normalize('NFC').toLocaleLowerCase('de');

@@ -302,7 +302,7 @@ export function restoreShiftedDates(
     const original=shiftIsoDay(shortMatches[0]??match.iso,-offset);
     const span=original?dateMarkerSpan(source,match.start,match.end,options.markerStyle):match;
     text+=source.slice(pos,span.start);
-    if(original){const value=formatLike(original,match);observe?.({start:span.start,end:span.end,outputStart:text.length,outputEnd:text.length+value.length,restored:true});text+=value;changed++;}
+    if(original){const value=formatLike(original,match);observe?.({start:span.start,end:span.end,outputStart:text.length,outputEnd:text.length+value.length,restored:true,derived:!known});text+=value;changed++;}
     else{
       observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+match.text.length,restored:false});
       text+=match.text;

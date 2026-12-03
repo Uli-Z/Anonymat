@@ -389,7 +389,22 @@ const ENGLISH:Readonly<Record<string,string>>={
   "Ein Vorschlag ist noch ungeprüft und steht im pseudonymisierten Text unverändert.": "One suggestion is still unreviewed and remains unchanged in the pseudonymized text.",
   "Vorschläge sind noch ungeprüft und stehen im pseudonymisierten Text unverändert.": "suggestions are still unreviewed and remain unchanged in the pseudonymized text.",
   "Vorschlag übernommen. Bitte das Ergebnis prüfen.": "suggestion accepted. Please review the result.",
-  "gespeicherter Begriff. Er wird in zukünftigen Texten automatisch pseudonymisiert.": "stored term. It will be automatically pseudonymized in future texts."
+  "gespeicherter Begriff. Er wird in zukünftigen Texten automatisch pseudonymisiert.": "stored term. It will be automatically pseudonymized in future texts.",
+  "Wiederhergestellt": "Restored",
+  "Abgeleitet": "Derived",
+  "Zu prüfen": "Review",
+  "Manuell bearbeitet": "Manually edited",
+  "Entfernt": "Removed",
+  "Markierungen": "Highlights",
+  "Die KI-Antwort wurde an einer korrigierten Stelle geändert. Bitte diese Stelle erneut prüfen.": "The AI reply changed at a corrected location. Please review this location again.",
+  "Text an dieser Stelle": "Text at this location",
+  "Zuordnung auswählen": "Choose a mapping",
+  "Bitte auswählen": "Select an option",
+  "Stelle übernehmen": "Apply correction",
+  "KI-Text beibehalten": "Keep AI text",
+  "Automatische Zuordnung": "Use automatic result",
+  "Für diese KI-Antwort gilt eine frühere Zuordnung.": "This AI reply is using an earlier set of mappings.",
+  "Letzten Export verwenden": "Use latest export"
 };
 export function translate(language:Language,key:string):string{
   return language==='en'?(ENGLISH[key] ?? key):key;

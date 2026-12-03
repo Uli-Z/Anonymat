@@ -58,5 +58,11 @@ export function buildAIInstructions(modes:InstructionModes,style:MarkerStyle='sq
 }
 export function clipboardText(text:string,includeInstructions:boolean,modes:InstructionModes,style:MarkerStyle='square'):string{
   if(!includeInstructions||!Object.values(modes).some(Boolean))return text;
-  return 'The following text has been pseudonymized. Please follow these instructions when processing it:\n\n'+buildAIInstructions(modes,style)+'\n\n--- BEGIN PSEUDONYMIZED TEXT ---\n\n'+text+'\n\n--- END PSEUDONYMIZED TEXT ---';
+  // Keep both boundaries distinct from any literal headings in the supplied text.
+  let edge='---';
+  while(text.includes(edge+' BEGIN PSEUDONYMIZED TEXT '+edge)
+    || text.includes(edge+' END PSEUDONYMIZED TEXT '+edge))edge+='-';
+  return 'The following text has been pseudonymized. Please follow these instructions when processing it:\n\n'
+    +buildAIInstructions(modes,style)+'\n\n'+edge+' BEGIN PSEUDONYMIZED TEXT '+edge+'\n\n'
+    +text+'\n\n'+edge+' END PSEUDONYMIZED TEXT '+edge;
 }

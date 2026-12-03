@@ -1,3 +1,4 @@
+import {isClinicalTerm} from './clinical-context';
 import { scanPartialDates } from './partial-dates';
 import { scanDates, type NumericDateOrder } from './dates';
 import { findTerms } from './term-index';
@@ -69,17 +70,22 @@ export function detectPII(text:string,numericOrder:NumericDateOrder='auto',enabl
       full.start>partial.end && full.start-partial.end<=8
       && /^\s*[-–—]\s*$/u.test(text.slice(partial.end,full.start))
     ).map(full=>({start:partial.start,end:full.end})));
-  for(const hit of scanStructuredPII(text)){
+  const structured=scanStructuredPII(text);
+  for(const hit of structured){
     if(hit.kind==='PHONE' && connectedDates.some(pair=>
       hit.start<pair.end && pair.start<hit.start+hit.text.length))continue;
-    add(hit.kind,hit.start,hit.text);
+    add(hit.kind,hit.start,hit.text,hit.confidence);
   }
   for(const hit of scanStreetLexicon(text))add(hit.hasNumber?'ADDRESS':'STREET',hit.start,hit.text);
   for(const hit of fullDates)add('DATE',hit.start,hit.text);
   for(const hit of partialDates)add('DATE',hit.start,hit.text);
   // Context markers are added before dictionary-only name proposals, so
   // an equally uncertain slash signature is consistently a surname proposal.
-  for(const hit of scanContextMarkers(text))add(hit.kind,hit.start,hit.text,hit.confidence);
+  const obfuscated=structured.filter(hit=>hit.confidence==='review'&&(hit.kind==='EMAIL'||hit.kind==='URL'));
+  for(const hit of scanContextMarkers(text)){
+    if(obfuscated.some(item=>hit.start>=item.start&&hit.start+hit.text.length<=item.start+item.text.length))continue;
+    add(hit.kind,hit.start,hit.text,hit.confidence);
+  }
   for(const hit of scanPersonNames(text))add(hit.kind,hit.start,hit.text,hit.confidence);
   if(enableCities)for(const hit of scanCities(text))add('CITY',hit.start,hit.text,hit.confidence);
   // Numbers are the last-resort fallback. A longer "number" such as
@@ -90,14 +96,15 @@ export function detectPII(text:string,numericOrder:NumericDateOrder='auto',enabl
       && hit.start<item.end && item.start<hit.end))continue;
     add('NUMBER',hit.start,hit.text);
   }
-  return removeOverlaps(candidates);
+  return removeOverlaps(candidates.filter(hit=>!['PERSON','FIRST_NAME','LAST_NAME','CITY','STREET','ADDRESS'].includes(hit.kind)
+    || !isClinicalTerm(text,hit.start,hit.end)));
 }
 
 /**
  * Automatic detection -> learned terms -> explicit source-anchored overrides.
  * Manual classifications outrank automatic, even when they split a larger hit.
  */
-export function scanDocument(text:string,anchors:readonly Finding[],numericOrder:NumericDateOrder='auto',enableCities=true,remembered:readonly LearnedRule[]=[],enableNumbers=false,smallIntegerLimit=9):Finding[]{
+function documentCandidates(text:string,anchors:readonly Finding[],numericOrder:NumericDateOrder='auto',enableCities=true,remembered:readonly LearnedRule[]=[],enableNumbers=false,smallIntegerLimit=9){
   const inferred=detectPII(text,numericOrder,enableCities,enableNumbers,smallIntegerLimit);
   const manual:Finding[]=[];
   const learned=new Map<string,{term:string;kind:Kind;anchorId:string;stored:boolean}>();
@@ -141,5 +148,43 @@ export function scanDocument(text:string,anchors:readonly Finding[],numericOrder
     if(rule.stored)found.learnedRuleKey=rule.anchorId;
     manual.push(found);
   }
+  return {inferred,manual};
+}
+
+export function scanDocument(...args:Parameters<typeof documentCandidates>):Finding[]{
+  const {inferred,manual}=documentCandidates(...args);
   return mergeManual(inferred,manual);
+}
+
+const structuredKinds=new Set<Kind>(['EMAIL','PHONE','IBAN','DATE','TIME','ADDRESS','STREET','POSTAL_CODE','URL','IP','BIC','ID','LICENSE_PLATE']);
+
+export function findReviewRemainders(eligible:(hit:Finding)=>boolean,...args:Parameters<typeof documentCandidates>){
+  const {inferred,manual}=documentCandidates(...args);
+  const findings=mergeManual(inferred,manual);
+  const accepted=new Set(findings);
+  const blockers=findings.filter(hit=>eligible(hit));
+  const fragments:Finding[]=[];
+  for(const hit of [...inferred,...manual]){
+    if(accepted.has(hit) || hit.confidence==='review' || !eligible(hit)
+      || (hit.origin!=='learned'&&!structuredKinds.has(hit.kind)))continue;
+    let low=0,high=blockers.length;
+    while(low<high){
+      const mid=(low+high)>>>1;
+      if(blockers[mid].end<=hit.start)low=mid+1;else high=mid;
+    }
+    if(!blockers[low] || blockers[low].start>=hit.end)continue;
+    let pos=hit.start;
+    const add=(end:number)=>{
+      const value=args[0].slice(pos,end);
+      if(/[\p{L}\p{N}]/u.test(value))
+        fragments.push(candidate(hit.kind,pos,value,'automatic','remainder','review'));
+    };
+    for(let i=low;i<blockers.length&&blockers[i].start<hit.end;i++){
+      const blocker=blockers[i];
+      if(blocker.start>pos)add(blocker.start);
+      pos=Math.max(pos,blocker.end);
+    }
+    if(pos<hit.end)add(hit.end);
+  }
+  return [...findings,...removeOverlaps(fragments)].sort((a,b)=>a.start-b.start);
 }

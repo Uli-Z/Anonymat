@@ -30,6 +30,7 @@ Nur synthetische Daten für Tests verwenden. Keine medizinischen Originaldaten i
 - `date-stability-next.test.ts`: russische Datumsangaben, ungenaue Monatsperioden, zweistellige Jahreszahlen, US-/DMY-Formate sowie klinische Dezimalwerte.
 - `restore-review.test.ts`: wiederhergestellte Werte werden anhand ihrer Ausgabe-Offsets ausgeschlossen; neue Angaben, ungeklärte Platzhalter und mehrdeutige Daten bleiben markiert und unverändert. Auslassungen sind keine Warnung.
 - `ai-instructions.test.ts`: optionaler englischer Clipboard-Präfix ohne Änderung des reinen Textes.
+- `release-stabilization.test.ts`: Datenschutzleck im Export, unerwünschte Rückführung und Provenienz pro Fundstelle getrennt prüfen. Synthetische Fälle decken Namensvarianten, sechs Sprach-/Datumskontexte, Marker-Kollisionen und lange KI-Antworten ab. Die CI führt den Korpus mit kleinen und vollständigen Wörterbüchern aus.
 - Browser: Prüfung der tatsächlichen portablen HTML-Datei inklusive Rückübersetzungsmarkierungen, erneuter Analyse bei Änderungen und selektiver Begriffs-Speicherung über Dokumentwechsel und Reload.
 
 Die Testkorpora sind ausschließlich synthetisch. Auch bestandene Tests garantieren keine vollständige Erkennung privater Informationen. Ein persistenter Speicherstatus ist vom jeweiligen Browser abhängig; die App zeigt nur an, was die Storage API tatsächlich bestätigt.
