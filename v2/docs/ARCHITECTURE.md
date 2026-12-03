@@ -33,7 +33,7 @@ Das Ortslexikon wird in einem lokalen `Set` einmalig aufgebaut und anhand maxima
 
 ## Datumsangaben und Rückübersetzung
 
-`dates.ts` und `partial-dates.ts` erkennen vollständige und unvollständige Datumsangaben. Einzelne Fundstellen bleiben auch in kompakten Schreibweisen getrennt editierbar. Der optionale Datumsversatz ist innerhalb einer Sitzung konsistent; die Rückübersetzung kann neben unveränderten verschobenen Daten auch aus ihnen abgeleitete Kalenderdaten umkehren. Nicht eindeutig rekonstruierbare Angaben erfordern eine Sichtprüfung.
+`dates.ts` und `partial-dates.ts` erkennen vollständige und unvollständige Datumsangaben. Einzelne Fundstellen bleiben auch in kompakten Schreibweisen getrennt editierbar. Erkannte Datumsangaben werden standardmäßig durch Platzhalter ersetzt. Der optionale Datumsversatz kann für den aktuellen Text oder einzelne Treffer aktiviert werden und ist innerhalb des Textes konsistent; die Rückübersetzung kann neben unveränderten verschobenen Daten auch aus ihnen abgeleitete Kalenderdaten umkehren. Nicht eindeutig rekonstruierbare Angaben erfordern eine Sichtprüfung.
 
 `replace.ts` stellt bekannte Tokens und Pseudonyme anhand der Sitzungseinträge wieder her. Nicht mehr in einer KI-Antwort vorkommende ursprüngliche Daten sind kein eigener Fehler. Umdeutungen durch externe Tools, gleichlautende Pseudonyme oder mehrdeutige Kalenderdaten können die Rückübersetzung weiterhin beeinträchtigen.
 

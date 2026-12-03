@@ -11,13 +11,22 @@ test.beforeEach(async ({page}) => {
   await page.goto(html);
 });
 
-test('date shifting is enabled and random without displaying the offset', async ({page}) => {
+test('dates use placeholders by default and optional shifting has expandable help', async ({page}) => {
   await expect(page.locator('#date-offset')).toHaveCount(0);
   await expect(page.locator('#source-date-order')).toBeHidden();
   await page.getByRole('button', {name:'Einstellungen öffnen'}).click();
   const settings = page.locator('dialog.settings-dialog');
   await expect(settings).toBeVisible();
-  await expect(settings.getByRole('checkbox', {name:/Kalenderdaten verschieben/})).toBeChecked();
+  const shift = settings.getByRole('checkbox', {name:/Kalenderdaten verschieben/});
+  await expect(shift).not.toBeChecked();
+  await expect(settings.locator('#date-shift-mode')).toHaveCount(0);
+  const help = settings.getByText('Wie funktioniert die Datumsverschiebung?', {exact:true});
+  const example = settings.getByText(/aus dem 1. März der 15. März/);
+  await expect(example).not.toBeVisible();
+  await help.click();
+  await expect(example).toBeVisible();
+
+  await shift.check();
   await expect(settings.locator('#date-shift-mode')).toHaveValue('random');
   await expect(settings.locator('#partial-reference-year')).toHaveCount(0);
   await expect(settings.locator('#date-offset')).toHaveCount(0);
@@ -32,23 +41,29 @@ test('date shifting is enabled and random without displaying the offset', async 
   await expect(settings).not.toBeVisible();
 });
 
-test('new text restores the default automatic date shift', async ({page}) => {
+test('new text resets the date mode to placeholders', async ({page}) => {
   await page.getByRole('button', {name:'Einstellungen öffnen'}).click();
   const settings = page.locator('dialog.settings-dialog');
-  await settings.getByRole('checkbox', {name:/Kalenderdaten verschieben/}).uncheck();
+  await settings.getByRole('checkbox', {name:/Kalenderdaten verschieben/}).check();
   await settings.getByRole('button', {name:'Schließen', exact:true}).click();
   await page.locator('.cm-content').fill('Bitte prüfen');
   await page.getByRole('button',{name:'Neuer Text',exact:true}).click();
   await page.getByRole('dialog',{name:'Neuen Text beginnen?'}).getByRole('button',{name:'Verwerfen und neu beginnen'}).click();
   await page.getByRole('button', {name:'Einstellungen öffnen'}).click();
-  await expect(settings.getByRole('checkbox', {name:/Kalenderdaten verschieben/})).toBeChecked();
-  await expect(settings.locator('#date-shift-mode')).toHaveValue('random');
+  await expect(settings.getByRole('checkbox', {name:/Kalenderdaten verschieben/})).not.toBeChecked();
+  await expect(settings.locator('#date-shift-mode')).toHaveCount(0);
+  await settings.getByRole('button', {name:'Schließen', exact:true}).click();
+  await page.locator('.cm-content').fill('Am 10.12.2024 war der Termin.');
+  await page.getByRole('button',{name:/Pseudonymisierten Text prüfen/}).click();
+  await expect(page.locator('.preview')).toContainText('[DATE_001]');
+  await expect(page.locator('.shifted-date-mark')).toHaveCount(0);
 });
 
 test('yearless day/month shifts automatically and restores without a reference-year field',async({page})=>{
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   const settings=page.locator('dialog.settings-dialog');
   await expect(settings.locator('#partial-reference-year')).toHaveCount(0);
+  await settings.getByRole('checkbox',{name:/Kalenderdaten verschieben/}).check();
   await settings.locator('#date-shift-mode').selectOption('manual');
   await settings.locator('#date-offset').fill('30');
   await settings.getByRole('button',{name:'Schließen',exact:true}).click();
@@ -113,6 +128,7 @@ test('European default and persistent English-only US date preference',async({pa
   const order=settings.locator('#source-date-order');
   await expect(order).toHaveValue('locale');
   await order.selectOption('locale-us');
+  await settings.getByRole('checkbox',{name:/Kalenderdaten verschieben/}).check();
   await settings.locator('#date-shift-mode').selectOption('manual');
   await settings.locator('#date-offset').fill('30');
   await settings.getByRole('button',{name:'Schließen',exact:true}).click();
@@ -174,6 +190,7 @@ test('AI instructions are off by default, configurable only in settings and pers
 test('standalone months and full dates are marked and restored from bracketed French output',async({page})=>{
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   const settings=page.locator('dialog.settings-dialog');
+  await settings.getByRole('checkbox',{name:/Kalenderdaten verschieben/}).check();
   await settings.locator('#date-shift-mode').selectOption('manual');
   await settings.locator('#date-offset').fill('42');
   await settings.getByRole('button',{name:'Schließen',exact:true}).click();
@@ -195,6 +212,7 @@ test('AI clipboard prefix contains examples only for actual shifted dates',async
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   const settings=page.locator('dialog.settings-dialog');
   await settings.getByRole('checkbox',{name:/KI-Hinweise beim Kopieren hinzufügen/}).check();
+  await settings.getByRole('checkbox',{name:/Kalenderdaten verschieben/}).check();
   await settings.locator('#date-shift-mode').selectOption('manual');
   await settings.locator('#date-offset').fill('42');
   await settings.getByRole('button',{name:'Schließen',exact:true}).click();

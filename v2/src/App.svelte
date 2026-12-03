@@ -48,7 +48,7 @@
   let ignoredPlaces = $state<Finding[]>([]);
   let ignoredTerms = $state<string[]>([]);
   let replacementRules = $state<Record<string, ReplacementRule>>({});
-  let dateShiftEnabled = $state(true);
+  let dateShiftEnabled = $state(false);
   // The default is a preference; per-term choices stay with the current document.
   let replacementDefault = $state<'token'|'synthetic'>('token');
   function newSyntheticSeed():number{
@@ -1012,7 +1012,7 @@
     selectionReplacementMode = 'default';
     bulkDeselectedIds = [];
     syntheticSeed = newSyntheticSeed();
-    dateShiftEnabled = true;
+    dateShiftEnabled = false;
     dateOffsetMode = 'random';
     analysisError = '';
     dateOffset = randomDateOffset();
@@ -1101,7 +1101,12 @@
   <meta name="description" content={t('Anonymat 2.0 – Texte lokal pseudonymisieren und wiederherstellen. Offline und ohne Datenübertragung.')} />
 </svelte:head>
 
-<svelte:window onclick={closeMenuOutside} onkeydown={(event) => { if (event.key === 'Escape') menu = null; quickAction = null; }} />
+<svelte:window onclick={closeMenuOutside} onkeydown={event=>{
+  if(event.key==='Escape'){
+    menu=null;
+    quickAction=null;
+  }
+}} />
 
 <div class="app-shell">
   <dialog class="first-run-dialog" bind:this={firstRunDialog} aria-labelledby="first-run-title" aria-describedby="first-run-summary" oncancel={event=>event.preventDefault()}>
@@ -1725,8 +1730,14 @@
         <h3 id="settings-dates">{t("Datumsangaben")}</h3>
         <label class="settings-toggle">
           <input type="checkbox" bind:checked={dateShiftEnabled}/>
-          <span><strong>{t("Kalenderdaten verschieben")}</strong><small>{t("Standardmäßig aktiv. Vollständige Datumsangaben erhalten denselben Tagesversatz, sodass Zeitabstände erhalten bleiben.")}</small></span>
+          <span><strong>{t("Kalenderdaten verschieben")}</strong><small>{t("Standardmäßig werden erkannte Datumsangaben durch Platzhalter wie [DATE_001] ersetzt.")}</small></span>
         </label>
+        <details class="settings-details">
+          <summary>{t("Wie funktioniert die Datumsverschiebung?")}</summary>
+          <p>{t("Vollständige Kalenderdaten werden im selben Text um dieselbe Zahl von Tagen vor- oder zurückverschoben. Dadurch bleibt der Abstand zwischen ihnen erhalten. Bei einer Verschiebung um 14 Tage wird zum Beispiel aus dem 1. März der 15. März und aus dem 8. März der 22. März.")}</p>
+          <p>{t("Du kannst die Verschiebung für alle Datumsangaben im aktuellen Text einschalten oder im Menü eines einzelnen Treffers wählen. Unvollständige Angaben, die sich nicht eindeutig verschieben lassen, werden durch Platzhalter ersetzt.")}</p>
+          <p>{t("Die verschobenen Daten können weiterhin Rückschlüsse ermöglichen, wenn ein Originaldatum bekannt ist. Verwende Platzhalter, wenn die Zeitabstände nicht benötigt werden.")}</p>
+        </details>
         {#if dateShiftEnabled || hasDateOverride}
           <div class="settings-field">
             <label for="date-shift-mode">{t("Verschiebung")}</label>
@@ -1762,7 +1773,6 @@
           </select>
           <p>{t("Andere und nicht eindeutig englische Texte verwenden Tag/Monat/Jahr. Bekannte verschobene Daten und eindeutige Kalendertage haben Vorrang. Die Einstellung gilt für Original und KI-Antwort.")}</p>
         </div>
-        <p class="settings-note">{t("Verschobene Daten sind pseudonymisiert, nicht vollständig anonymisiert. Bitte auf indirekte Identifizierbarkeit prüfen.")}</p>
       </section>
 
       <section class="settings-section" aria-labelledby="settings-detection">
@@ -1879,7 +1889,7 @@
         </label>
         <label class="remember-selection"><input type="checkbox" aria-label={t("Dauerhaft merken")} checked={rememberSelection} disabled={!memoryStartupReady} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}<small class="remember-explanation">{t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")}</small></span></label>
         <div class="selection-bulk-actions">
-          <button type="button" class="selection-bulk-confirm" disabled={!bulkChosenHits.length} onclick={()=>applyBulkSelection('mask')}>{t("Ausgewählte pseudonymisieren")} ({bulkChosenHits.length})</button>
+          <button type="button" class="selection-bulk-confirm" disabled={!bulkChosenHits.length} onclick={()=>applyBulkSelection('mask')}>{t(selectionReplacementMode==='token'?"Als Platzhalter ersetzen":"Ausgewählte pseudonymisieren")} ({bulkChosenHits.length})</button>
           <button type="button" class="selection-bulk-ignore" disabled={!bulkChosenHits.length} onclick={()=>applyBulkSelection('exclude')}>{t("Ausgewählte nicht ersetzen")}</button>
         </div>
       {/if}
