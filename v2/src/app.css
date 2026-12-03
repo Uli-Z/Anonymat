@@ -491,6 +491,7 @@ h1{font-size:clamp(23px,2.5vw,32px);letter-spacing:-1px;line-height:1.18;margin:
 }
 @media(max-width:440px){
   .marker-style-control{flex-basis:100%}
+  .marker-style-control .menu-input{padding-inline:6px}
   .marker-copy-controls{justify-content:end}
 }
 .output-copy-button{flex-shrink:0;min-height:42px}

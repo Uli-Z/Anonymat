@@ -345,6 +345,7 @@ test('batch placeholders override an explicit date shift without changing unsele
 test('shifted dates and generated names are both marked as replacements',async({page})=>{
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   await page.locator('#replacement-default').selectOption('synthetic');
+  await page.getByRole('checkbox',{name:/Kalenderdaten verschieben/}).check();
   await page.getByRole('button',{name:'Schließen',exact:true}).click();
   await page.locator('.cm-content').fill('Frau Müller kommt am 11.11.2026.');
   await reveal(page);
