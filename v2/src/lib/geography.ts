@@ -2,7 +2,7 @@ import knownCities from '../data/europe-cities.json';
 import prominentCities from '../data/europe-prominent-cities.json';
 import commonCityCollisions from '../data/de-common-city-collisions.json';
 
-export interface CityHit { start:number; end:number; text:string }
+export interface CityHit { start:number; end:number; text:string; confidence?:'review' }
 const fold = (value:string):string => value.normalize('NFC').toLocaleLowerCase('de');
 const wordPattern = /[\p{L}\p{M}]+(?:[-'’][\p{L}\p{M}]+)*/gu;
 const commonWords = new Set(commonCityCollisions.map(fold));
@@ -26,6 +26,7 @@ function dictionary(names:readonly string[]):Set<string>{
 function hasPlaceContext(text:string,start:number):boolean{
   const before=text.slice(Math.max(0,start-64),start);
   return /(?:^|[^\p{L}])(?:in|nach|aus|bei|von|ausgehend von|wohnhaft in|geboren in|wohnort|geburtsort|ort|stadt|gemeinde|anschrift|adresse|plz|postleitzahl)\s*(?::|,)?\s*(?:der|dem|den)?\s*$/iu.test(before)
+    || /(?:^|[^\p{L}])(?:klinikum|klinik|krankenhaus|universitätsklinikum|universitaetsklinikum|gesundheitszentrum|medizinisches versorgungszentrum|mvz)\s+(?:(?:am|in|der|des)\s+)?$/iu.test(before)
     || /(?:^|[^\d])(?:\d{4,6})\s*$/u.test(before)
     || /(?:^|[^\p{L}])(?:aus der stadt|in der stadt|im raum)\s*$/iu.test(before);
 }
@@ -66,6 +67,28 @@ export function scanCities(text:string,names:readonly string[]=knownCities):City
       // to propose, unless observed as an ordinary expression in the corpus.
       const selfExplanatory=!homonym && (prominent.has(key) || /\s|-/.test(raw));
       if(contextual || selfExplanatory)hits.push({start,end,text:raw});
+    }
+  }
+  // Match explicit hyphen components only after attempting the complete place name.
+  // Never search arbitrary substrings: e.g. Hamburgersauce is not Hamburg.
+  const fullHits=[...hits].sort((a,b)=>a.start-b.start||b.end-a.end);
+  let coveredUntil=0,hitIndex=0;
+  for(const word of words){
+    while(hitIndex<fullHits.length && fullHits[hitIndex].start<=word.index)coveredUntil=Math.max(coveredUntil,fullHits[hitIndex++].end);
+    if(coveredUntil>=word.index+word[0].length)continue;
+    if(!word[0].includes('-')){
+      // Limited productive German compounds; review only, no arbitrary suffix matching.
+      const compound=/^(\p{Lu}[\p{L}\p{M}]{2,})(?:besuch|reise|aufenthalt|urlaub|ausflug|umzug|fahrt|rückkehr|rundfahrt)$/u.exec(word[0]);
+      if(compound&&lookup.has(fold(compound[1]))&&prominent.has(fold(compound[1]))&&!commonWords.has(fold(compound[1])))
+        hits.push({start:word.index,end:word.index+compound[1].length,text:compound[1],confidence:'review'});
+      continue;
+    }
+    const context=hasPlaceContext(text,word.index);
+    for(const part of word[0].matchAll(/[\p{L}\p{M}]+/gu)){
+      const raw=part[0],key=fold(raw),start=word.index+part.index;
+      if(!/^\p{Lu}/u.test(raw)||!lookup.has(key)||commonWords.has(key))continue;
+      if(context||prominent.has(key))hits.push({start,end:start+raw.length,text:raw,
+        ...(!context&&!/^(?:Nord|Süd|Ost|West|Mitte|Zentrum|Nordost|Nordwest|Südost|Südwest)$/u.test(word[0].slice(part.index+raw.length+1))?{confidence:'review' as const}:{})});
     }
   }
   return hits;

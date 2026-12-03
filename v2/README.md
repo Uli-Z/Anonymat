@@ -37,7 +37,8 @@ The generator scripts fetch reference data **at build time only**. The shipped a
 - Automatic detection with distinguishable pending review suggestions and editable replacement types.
 - Per-category detection settings, optional synthetic pseudonyms for supported names and places, and reversible date shifting.
 - Restoring values from edited text works with the mapping of the current session; it may be ambiguous if external tools alter or remove replacement tokens.
-- Entire texts and mappings are not persistently saved. Only if the user consents, individual learned terms are stored in the browser's IndexedDB, unencrypted within that browser profile; they can be removed via Settings or the relevant term menu.
+- Entire texts and mappings are not persistently saved. The “Remember permanently” checkbox selects individual terms for storage only after consent; otherwise manual rules apply just to the current document. Stored terms remain unencrypted in browser-local IndexedDB and can be removed via Settings or the relevant term menu. Persistent storage protection can be requested if the browser supports it; it does not prevent deliberate deletion.
+- The restored response is screened again locally. Successfully restored spans are not flagged; potentially new or unresolved findings are highlighted without changing the text. Optional English AI instructions can be included in the clipboard export.
 
 ## Technical documentation
 

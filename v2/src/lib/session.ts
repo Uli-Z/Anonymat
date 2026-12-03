@@ -36,7 +36,7 @@ export function reviewDocument(
   // Resolve collisions first: disabling IBAN or DATE must not reveal their
   // constituent digits as automatic NUMBER replacements.
   const findings = scanDocument(source, manualAnchors, numericOrder, enableCities, learnedRules,
-    enabledKinds.NUMBER === true).filter(hit => hit.origin === 'manual' || enabledKinds[hit.kind] !== false);
+    enabledKinds.NUMBER === true,enabledKinds.smallIntegerLimit).filter(hit => hit.origin === 'manual' || enabledKinds[hit.kind] !== false);
   const excluded=new Set(ignoredTerms.map(term=>term.normalize('NFC').toLocaleLowerCase('de')));
   const active = findings.filter(hit =>
     (hit.origin==='manual' || hit.confidence!=='review')

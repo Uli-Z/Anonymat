@@ -1,22 +1,29 @@
 <script lang="ts">
   import type { ChangeDesc } from '@codemirror/state';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { version as appVersion } from '../package.json';
+  import { compareVersions, fetchRelease, isPrerelease, type ReleaseInfo } from './lib/release-check';
+  import { readAIInstructions, writeAIInstructions } from './lib/preferences';
+  import {resolveNumericDateOrder} from './lib/date-locale';
+  import { buildAIInstructions, instructionModes, clipboardText } from './lib/ai-instructions';
   import { browserLanguages, loadLanguagePreference, resolveLanguage, saveLanguagePreference, translate, translateDiagnostic, type LanguagePreference } from './lib/ui-i18n';
   import MarkedEditor from './components/MarkedEditor.svelte';
-  import { KIND_LABELS, sameTerm, overlaps as spansOverlap, type Finding, type Kind, type DetectionSettings } from './lib/detect-types';
+  import { KIND_LABELS, sameTerm, overlaps as spansOverlap, type Finding, type Kind, type DetectionSettings, validSmallIntegerLimit } from './lib/detect-types';
   import type { ReviewedDocument, TermGroup } from './lib/session';
-  import type { AnalysisMessage, AnalysisRequest } from './lib/analysis-protocol';
+  import type { AnalysisMessage, AnalysisRequest, RestoreScreenRequest } from './lib/analysis-protocol';
   import ScanWorker from './workers/analysis.worker?worker&inline';
   import { remapFindings } from './lib/marks';
-  import { restoreText, splitForPreview, type MaskedResult } from './lib/replace';
+  import { splitForPreview, type MaskedResult } from './lib/replace';
+  import { restoreForReview } from './lib/restore-for-review';
+  import type { RestorationSpan } from './lib/restoration-spans';
   import { splitFullName } from './lib/overrides';
-  import { normalizedKey, makeRule, loadLearnedRules, saveLearnedRules, deleteLearnedRule, clearLearnedRules, type LearnedRule } from './lib/learned-rules';
+  import { normalizedKey, makeRule, loadLearnedRules, saveLearnedRules, deleteLearnedRule, clearLearnedRules, loadMemoryConsent, saveMemoryConsent, type LearnedRule } from './lib/learned-rules';
   import { replacementKey, validateCustomToken, type ReplacementRule } from './lib/replacement-strategies';
   import { supportsSynthetic } from './lib/synthetic';
   import { findingsWithinSelection, applyFindingsBatch } from './lib/selection-batch';
-  import { randomDateOffset, restoreShiftedDates, parseDate, calendarDayDifference, type NumericDateOrder } from './lib/dates';
+  import { randomDateOffset, parseDate, calendarDayDifference, type NumericDateOrder } from './lib/dates';
   import type { MappingEntry } from './lib/replace';
-  import { parsePartialDate, partialOriginalIso, nearestPartialDateOffset, restoreShiftedPartialDates, type ShiftedPartial } from './lib/partial-dates';
+  import { parsePartialDate, partialOriginalIso, nearestPartialDateOffset, type ShiftedPartial } from './lib/partial-dates';
 
   let languagePreference = $state<LanguagePreference>(loadLanguagePreference());
   let language = $derived(resolveLanguage(languagePreference, browserLanguages()));
@@ -34,6 +41,7 @@
   const detectionKinds = kinds.filter(kind => kind !== 'OTHER');
 
   let source = $state('');
+  let editorGeneration = $state(0);
   let manual = $state<Finding[]>([]);
   let ignoredPlaces = $state<Finding[]>([]);
   let ignoredTerms = $state<string[]>([]);
@@ -64,23 +72,83 @@
   }
   let settingsDialog: HTMLDialogElement | undefined;
   let faqDialog: HTMLDialogElement | undefined;
-  let consentDialog: HTMLDialogElement | undefined;
+  let aboutDialog: HTMLDialogElement | undefined;
+  let resetDialog: HTMLDialogElement | undefined;
+  function requestReset():void{
+    if(!source && !reply && !exportSnapshot)return;
+    quickAction=null;menu=null;
+    resetDialog?.showModal();
+    resetDialog?.querySelector<HTMLButtonElement>('.reset-cancel-button')?.focus();
+  }
+  function confirmReset():void{
+    resetDialog?.close();
+    resetAll();
+  }
+  // Download the original static HTML, never serialize the live DOM or current document.
+  const downloadUrl = new URL(window.location.href);
+  downloadUrl.search = '';
+  downloadUrl.hash = '';
+  const downloadName = `anonymat-${appVersion}.html`;
+  const repositoryUrl = 'https://github.com/Uli-Z/Anonymat';
+  let includePrereleases=$state(isPrerelease(appVersion));
+  let releaseStatus=$state<'idle'|'loading'|'ready'|'error'>('idle');
+  let availableRelease=$state<ReleaseInfo|null>(null);
+  function openAbout():void{quickAction=null;menu=null;aboutDialog?.showModal();}
+  async function checkForRelease():Promise<void>{
+    if(releaseStatus==='loading')return;
+    releaseStatus='loading';
+    availableRelease=null;
+    try{
+      availableRelease=await fetchRelease(includePrereleases);
+      releaseStatus='ready';
+    }catch{releaseStatus='error';}
+  }
   let reviewDialog: HTMLDialogElement | undefined;
   let consentState = $state<'unknown'|'on'|'off'>('unknown');
   let learnedRules = $state<LearnedRule[]>([]);
-  let pendingLearning = $state<LearnedRule[]>([]);
+  // Only rules explicitly selected for durable storage may enter this short-lived queue.
+  let pendingLearning:LearnedRule[]=[];
   let copyWarningDialog: HTMLDialogElement | undefined;
   let copyWarningAcceptedJob = -1;
   let learningBusy = $state(false);
-  let reviewPromptHandled = false;
-  let reviewPromptTimer: number | undefined;
-  let markedEditor: MarkedEditor | undefined;
+  let memoryLoadState=$state<'idle'|'loading'|'ready'|'error'>('idle');
+  let memoryLoadGeneration=0;
+  let memoryStartupReady=$state(false);
+  let memoryReady = $derived(memoryStartupReady && (consentState!=='on' || memoryLoadState!=='loading'));
+  let rememberSelection=$state(false);
+  let persistenceStatus=$state<'unknown'|'granted'|'not-granted'|'unavailable'>('unknown');
+  function chooseRememberSelection(value:boolean):void{
+    rememberSelection=value;
+    try{localStorage.setItem('anonymat-remember-selection-v1',value?'yes':'no');}catch{/* session only */}
+  }
+  async function requestPersistentStorage():Promise<void>{
+    try{
+      if(!navigator.storage?.persist){persistenceStatus='unavailable';return;}
+      persistenceStatus=await navigator.storage.persist()?'granted':'not-granted';
+    }catch{persistenceStatus='unavailable';}
+  }
+  let markedEditor = $state<MarkedEditor | undefined>(undefined);
   let findingsDialog: HTMLDialogElement | undefined;
   let resultVisible = $state(false);
-  // Numbers are enabled by default in the UI; settings persist across texts.
-  let enabledKinds = $state<DetectionSettings>({NUMBER:true});
+  let workflowStep = $state<1|2|3>(1);
+  async function goToStep(step:1|2|3):Promise<void>{
+    if(step!==1 && !resultVisible)return;
+    menu=null;
+    quickAction=null;
+    workflowStep=step;
+    await tick();
+    // Focus the new heading without causing browser/document scrolling.
+    document.getElementById('workflow-heading-'+step)?.focus({preventScroll:true});
+  }
+  // General numbers are opt-in: clinical and ordinary numerical content should stay intact by default.
+  let enabledKinds = $state<DetectionSettings>({NUMBER:false});
   let analysisVersion = $state(0);
   let isAnalyzing = $state(false);
+  // isAnalyzing also guards stale results during the debounce; only running scans show progress.
+  let scanRunning = $state(false);
+  const ANALYSIS_DEBOUNCE_MS = 500;
+  const PROGRESS_REVEAL_MS = 180;
+  let progressVisible = $state(false);
   let analysisProgress = $state(0);
   let analysisStatus = $state('');
   let analysisError = $state('');
@@ -88,10 +156,21 @@
   let lexiconCounts = $state<{cities:number;cityHomonyms:number;first:number;last:number;streets:number}|null>(null);
   let scanner:Worker|null = null;
   let workerBusy = false;
+  let debounceTimer: number | undefined;
+  let progressTimer: number | undefined;
+  function hideAnalysisProgress():void{
+    window.clearTimeout(progressTimer);
+    scanRunning=false;
+    progressVisible=false;
+  }
   let latestJob = 0;
   let dateOffset = $state(randomDateOffset());
-  let numericOrder = $state<NumericDateOrder>('auto');
-  let replyNumericOrder = $state<NumericDateOrder>('auto');
+  let numericOrder = $state<NumericDateOrder>('locale');
+  // One persistent preference, applied independently to each text's language.
+  function changeNumericOrder(value:string):void{
+    numericOrder=value==='locale-us'?'locale-us':'locale';
+    try{localStorage.setItem('anonymat-english-date-order-v1',numericOrder);}catch{/* Session preference remains usable. */}
+  }
   // Keep the inverse data from the last export even if the draft or offset changes.
   let exportSnapshot = $state<{mapping:MappingEntry[]; shiftedDates:string[]; partialDates:ShiftedPartial[]; offset:number}|null>(null);
   let editingReplacement = $state<string | null>(null);
@@ -102,6 +181,32 @@
   let selectionReplacementMode = $state<'default'|'token'|'synthetic'>('default');
   let bulkDeselectedIds = $state<string[]>([]);
   let reply = $state('');
+  function loadAIInstructionsPreference():boolean{
+    try{return localStorage.getItem('anonymat-ai-instructions-v1')==='yes';}
+    catch{return false;}
+  }
+  let includeAIInstructions = $state(loadAIInstructionsPreference());
+  let aiPreferenceReady=$state(false);
+  let aiPreferenceSaving=$state(false);
+  let aiPreferenceStorageError=$state(false);
+  async function initializeAIInstructions():Promise<void>{
+    try{
+      const value=await readAIInstructions();
+      if(value!==null)includeAIInstructions=value;
+      else if(includeAIInstructions)await writeAIInstructions(true);
+    }catch{/* Legacy localStorage fallback or default off. */}
+    finally{aiPreferenceReady=true;}
+  }
+  async function changeAIInstructions(value:boolean):Promise<void>{
+    if(!aiPreferenceReady||aiPreferenceSaving)return;
+    includeAIInstructions=value;
+    aiPreferenceSaving=true;
+    aiPreferenceStorageError=false;
+    try{localStorage.setItem('anonymat-ai-instructions-v1',value?'yes':'no');}catch{/* IndexedDB is authoritative */}
+    try{await writeAIInstructions(value);}
+    catch{aiPreferenceStorageError=true;}
+    finally{aiPreferenceSaving=false;}
+  }
   let notice = $state('');
   let maskedCopyFeedback = $state<'idle'|'success'|'error'>('idle');
   let maskedCopyTimer: number | undefined;
@@ -147,42 +252,93 @@
   function memoryFailure():void{
     notice=t("Der lokale Regelspeicher ist nicht verfügbar. Die Markierungen gelten weiterhin für diesen Text.");
   }
+  // Optional browser Storage API must never interrupt loading existing rules.
+  async function checkPersistentStorage():Promise<void>{
+    try{
+      persistenceStatus=navigator.storage?.persisted
+        ? (await navigator.storage.persisted()?'granted':'not-granted'):'unavailable';
+    }catch{persistenceStatus='unavailable';}
+  }
+  async function reloadLearnedRules():Promise<void>{
+    if(consentState!=='on'||memoryLoadState==='loading')return;
+    const generation=++memoryLoadGeneration;
+    memoryLoadState='loading';
+    try{
+      const rules=await loadLearnedRules();
+      if(generation!==memoryLoadGeneration||consentState!=='on')return;
+      learnedRules=mergeRemembered(rules,learnedRules);
+      memoryLoadState='ready';
+    }catch{
+      if(generation!==memoryLoadGeneration)return;
+      // Do not revoke consent or silently pretend an inaccessible store is empty.
+      memoryLoadState='error';
+      memoryFailure();
+    }
+  }
+  function openSettings():void{
+    if(consentState==='on'&&memoryLoadState!=='ready')void reloadLearnedRules();
+    settingsDialog?.showModal();
+  }
   async function enableMemory(enabled:boolean):Promise<void>{
-    if(learningBusy)return;
+    if(learningBusy || !memoryStartupReady)return;
     if(!enabled){
+      learningBusy=true;
+      ++memoryLoadGeneration;
+      memoryLoadState='idle';
+      learnedRules=[];
       pendingLearning=[];
+      chooseRememberSelection(false);
       consentState='off';
       try{localStorage.setItem('anonymat-learning-consent-v1','off');}catch{memoryFailure();}
-      consentDialog?.close();
+      try{await saveMemoryConsent('off');}catch{memoryFailure();}
+      finally{learningBusy=false;}
       return;
     }
     learningBusy=true;
-    const queued=[...pendingLearning];
+    ++memoryLoadGeneration;
+    memoryLoadState='loading';
     try{
       const saved=await loadLearnedRules();
-      if(queued.length)await saveLearnedRules(queued);
-      learnedRules=mergeRemembered(saved,queued);
+      const queued=pendingLearning;
       pendingLearning=[];
+      // Commit consent and the first expressly selected terms atomically.
+      await saveMemoryConsent('on',queued);
+      learnedRules=mergeRemembered(saved,queued);
       consentState='on';
-      try{localStorage.setItem('anonymat-learning-consent-v1','on');}catch{memoryFailure();}
-      consentDialog?.close();
-    }catch{memoryFailure();}
+      try{localStorage.setItem('anonymat-learning-consent-v1','on');}catch{/* IndexedDB is authoritative */}
+      // Further explicit marks made while the first write was in progress.
+      while(pendingLearning.length){
+        const batch=pendingLearning;
+        pendingLearning=[];
+        await saveLearnedRules(batch);
+        learnedRules=mergeRemembered(learnedRules,batch);
+      }
+      memoryLoadState='ready';
+    }catch{
+      pendingLearning=[];
+      memoryLoadState='error';
+      chooseRememberSelection(false);
+      memoryFailure();
+    }
     finally{learningBusy=false;}
   }
   onMount(()=>{
-    let cancelled=false;
+    void initializeAIInstructions();
     let pref:'unknown'|'on'|'off'='unknown';
     try{
       const value=localStorage.getItem('anonymat-learning-consent-v1');
       if(value==='on'||value==='off')pref=value;
+      const remember=localStorage.getItem('anonymat-remember-selection-v1');
+      rememberSelection=remember==='yes';
       const replacementPreference=localStorage.getItem('anonymat-replacement-default-v1');
       if(replacementPreference==='token'||replacementPreference==='synthetic')
         replacementDefault=replacementPreference;
+      numericOrder=localStorage.getItem('anonymat-english-date-order-v1')==='locale-us'?'locale-us':'locale';
       const detectionPreference=localStorage.getItem('anonymat-detection-v1');
       if(detectionPreference){
         const saved:unknown=JSON.parse(detectionPreference);
         if(saved && typeof saved==='object' && !Array.isArray(saved)){
-          const next:DetectionSettings={NUMBER:true};
+          const next:DetectionSettings={NUMBER:false,smallIntegerLimit:validSmallIntegerLimit((saved as Record<string,unknown>).smallIntegerLimit)};
           for(const kind of kinds){
             const value=(saved as Record<string,unknown>)[kind];
             if(typeof value==='boolean')next[kind]=value;
@@ -191,19 +347,29 @@
         }
       }
     }catch{ /* Private browsing can restrict site storage. */ }
-    consentState=pref;
+    // The durable consent record and its rules share an IndexedDB origin.
+    // Migrate explicit legacy consent only; unknown is never permission.
+    void (async()=>{
+      try{
+        const stored=await loadMemoryConsent();
+        const effective=pref==='off'?'off':(stored??pref);
+        if(effective!=='unknown'&&effective!==stored)await saveMemoryConsent(effective);
+        consentState=effective;
+        if(effective==='on')await reloadLearnedRules();
+      }catch{consentState='unknown';memoryFailure();}
+      finally{
+        // Never treat a stale checkbox preference as fresh consent.
+        if(consentState!=='on')chooseRememberSelection(false);
+        memoryStartupReady=true;
+      }
+    })();
+    void checkPersistentStorage();
     let firstRunAccepted=false;
     try{firstRunAccepted=localStorage.getItem(FIRST_RUN_ACK_KEY)==='accepted';}
     catch{ /* A blocked store means the warning will reappear on reload. */ }
     if(!firstRunAccepted)firstRunDialog?.showModal();
-    if(pref==='on'){
-      void loadLearnedRules().then(rules=>{
-        if(!cancelled)learnedRules=rules;
-      }).catch(()=>{if(!cancelled){consentState='off';memoryFailure();}});
-    }
     return ()=>{
-      cancelled=true;
-      window.clearTimeout(reviewPromptTimer);
+      ++memoryLoadGeneration;
       window.clearTimeout(maskedCopyTimer);
     };
   });
@@ -219,21 +385,32 @@
       // The current tab still works when browser storage is unavailable.
     }
   }
+  function changeSmallIntegerLimit(value:number):void{
+    enabledKinds={...enabledKinds,smallIntegerLimit:validSmallIntegerLimit(value)};
+    try{localStorage.setItem('anonymat-detection-v1',JSON.stringify(enabledKinds));}catch{/* Session only */}
+    menu=null;
+  }
   function recordLearning(term:string,kind:Kind):void{
+    if(!rememberSelection||!memoryStartupReady)return;
     const rule=makeRule(term,kind);
     if(!rule)return;
-    if(consentState==='on'){
-      learnedRules=mergeRemembered(learnedRules,[rule]);
-      void saveLearnedRules([rule]).catch(memoryFailure);
-    }else if(consentState==='unknown'){
+    if(consentState==='on'&&!learningBusy){
+      // Only show a rule as permanently stored after the transaction commits.
+      void saveLearnedRules([rule]).then(()=>{
+        if(consentState==='on')learnedRules=mergeRemembered(learnedRules,[rule]);
+      }).catch(()=>{chooseRememberSelection(false);memoryFailure();});
+    }else{
       pendingLearning=mergeRemembered(pendingLearning,[rule]);
-      if(!consentDialog?.open)consentDialog?.showModal();
+      // The visible checkbox and subsequent mark are the explicit opt-in.
+      // No modal, no automatic learning from unconfirmed findings.
+      if(!learningBusy)void enableMemory(true);
     }
   }
   function updateLearned(rule:LearnedRule,patch:Pick<LearnedRule,'kind'>):void{
     const updated={...rule,...patch,updatedAt:Date.now()};
-    learnedRules=mergeRemembered(learnedRules,[updated]);
-    void saveLearnedRules([updated]).catch(memoryFailure);
+    void saveLearnedRules([updated]).then(()=>{
+      if(consentState==='on')learnedRules=mergeRemembered(learnedRules,[updated]);
+    }).catch(memoryFailure);
   }
   async function forgetLearned(key:string):Promise<void>{
     if(!learnedRules.some(rule=>rule.key===key))return;
@@ -245,33 +422,19 @@
       notice=t("Regel aus dem lokalen Gedächtnis gelöscht. Markierungen im aktuellen Text können durch andere Regeln bestehen bleiben.");
     }catch{memoryFailure();}
   }
-  function clearMemory():void{
-    if(!window.confirm(t("Alle dauerhaft gelernten Begriffe aus diesem Browser löschen?")))return;
-    learnedRules=[];
-    pendingLearning=[];
-    void clearLearnedRules().catch(memoryFailure);
+  async function clearMemory():Promise<void>{
+    if(learningBusy||!window.confirm(t("Alle dauerhaft gelernten Begriffe aus diesem Browser löschen?")))return;
+    try{await clearLearnedRules();learnedRules=[];pendingLearning=[];}catch{memoryFailure();}
   }
-  function scheduleReviewPrompt(jobId:number,document:ReviewedDocument):void{
-    window.clearTimeout(reviewPromptTimer);
-    if(reviewPromptHandled)return;
-    const count=new Set(document.pending.map(hit=>hit.kind+':'+normalizedKey(hit.text))).size;
-    if(count<=2)return;
-    // Do not interrupt typing while CodeMirror is still receiving input.
-    reviewPromptTimer=window.setTimeout(()=>{
-      if(reviewPromptHandled||isAnalyzing||latestJob!==jobId||!source.trim())return;
-      if(consentDialog?.open||settingsDialog?.open||findingsDialog?.open)return;
-      reviewPromptHandled=true;
-      reviewDialog?.showModal();
-    },900);
-  }
-  function acceptAllSuggestions():void{
+  function acceptAllSuggestions(kind?:Kind):void{
     reviewDialog?.close();
-    reviewPromptHandled=true;
+    menu=null;
+    quickAction=null;
     const candidates:Finding[]=[];
     const terms=new Set<string>();
     for(const group of pendingGroups){
-      const hit=findings.find(item=>item.kind===group.kind && sameTerm(item.text,group.text)
-        && item.confidence==='review' && !ignoredPlaces.some(place=>spansOverlap(place,item)));
+      if(kind && group.kind!==kind)continue;
+      const hit=pending.find(item=>item.kind===group.kind && sameTerm(item.text,group.text));
       if(!hit)continue;
       candidates.push({
         id:'manual-'+(++manualCounter),kind:hit.kind,text:hit.text,
@@ -283,10 +446,9 @@
     manual=[...manual.filter(hit=>!candidates.some(candidate=>spansOverlap(candidate,hit))),...candidates];
     ignoredTerms=ignoredTerms.filter(term=>!terms.has(normalizedKey(term)));
     for(const hit of candidates)recordLearning(hit.text,hit.kind);
-    notice=candidates.length+' '+t(candidates.length===1?'Vorschlag übernommen. Bitte das Ergebnis prüfen.':'Vorschläge übernommen. Bitte das Ergebnis prüfen.');
+    notice=candidates.length+' '+t(candidates.length===1?'Vorschlag übernommen. Bitte den pseudonymisierten Text prüfen.':'Vorschläge übernommen. Bitte den pseudonymisierten Text prüfen.');
   }
   function reviewIndividually():void{
-    reviewPromptHandled=true;
     reviewDialog?.close();
     findingsDialog?.showModal();
   }
@@ -309,15 +471,16 @@
         prepared=data.prepared;
         lastScanMs=data.elapsedMs;
         isAnalyzing=false;
+        hideAnalysisProgress();
         analysisError='';
         analysisProgress=100;
         analysisStatus=t("Analyse abgeschlossen");
         workerBusy=false;
-        scheduleReviewPrompt(data.id,data.reviewed);
       }else if(data.type==='error'){
         analysisError=t("Die Analyse ist fehlgeschlagen: ")+data.message;
         analysisStatus=t("Analyse fehlgeschlagen");
         isAnalyzing=false;
+        hideAnalysisProgress();
         workerBusy=false;
       }
     };
@@ -325,6 +488,7 @@
       analysisError=t("Die Hintergrundanalyse ist fehlgeschlagen. Bitte erneut starten.");
       analysisStatus=t("Analyse fehlgeschlagen");
       isAnalyzing=false;
+      hideAnalysisProgress();
       workerBusy=false;
       scanner?.terminate();
       scanner=null;
@@ -340,17 +504,22 @@
       ignoredTerms:$state.snapshot(ignoredTerms),numericOrder,
       cityLexiconEnabled:enabledKinds.CITY!==false,enabledKinds:$state.snapshot(enabledKinds),
       rules:$state.snapshot(replacementRules),
-      dateOptions:{dateShiftEnabled,offsetDays:dateOffset,numericOrder,defaultReplacementMode:replacementDefault,syntheticSeed}
+      dateOptions:{dateShiftEnabled,markShiftedDates:true,offsetDays:dateOffset,numericOrder,defaultReplacementMode:replacementDefault,syntheticSeed}
     };
     void analysisVersion;
+    const ready=memoryReady;
+    window.clearTimeout(debounceTimer);
+    hideAnalysisProgress();
+    // Terminate obsolete in-flight scans immediately. Their output must never be shown.
+    if(workerBusy){scanner?.terminate();scanner=null;workerBusy=false;}
     clearMaskedCopyFeedback();
     // Never reveal an earlier preview after source, rules or settings have changed.
     resultVisible=false;
     if(!source.trim()){
-      window.clearTimeout(reviewPromptTimer);
       reviewed={findings:[],active:[],pending:[],groups:[]};
       prepared={text:'',mapping:[],dates:[],partialDates:[],warnings:[],reviewSpans:[],replacementSpans:[]};
       isAnalyzing=false;
+      hideAnalysisProgress();
       analysisProgress=0;
       analysisStatus='';
       analysisError='';
@@ -361,12 +530,13 @@
     analysisProgress=5;
     analysisError='';
     analysisStatus=t("Analyse wird vorbereitet");
-    const timer=window.setTimeout(()=>{
-      if(workerBusy){
-        scanner?.terminate();
-        scanner=null;
-        workerBusy=false;
-      }
+    if(!ready)return;
+    debounceTimer=window.setTimeout(()=>{
+      if(request.id!==latestJob)return;
+      scanRunning=true;
+      progressTimer=window.setTimeout(()=>{
+        if(request.id===latestJob && scanRunning)progressVisible=true;
+      },PROGRESS_REVEAL_MS);
       try{
         ensureScanner();
         workerBusy=true;
@@ -375,20 +545,23 @@
         analysisError=t("Hintergrundanalyse nicht verfügbar. Es wurde kein Text freigegeben.");
         analysisStatus=t("Analyse fehlgeschlagen");
         isAnalyzing=false;
+        hideAnalysisProgress();
         workerBusy=false;
       }
-    },150);
-    return ()=>window.clearTimeout(timer);
+    },ANALYSIS_DEBOUNCE_MS);
+    return ()=>{window.clearTimeout(debounceTimer);window.clearTimeout(progressTimer);};
   });
 
   function openResult():void{
     if(isAnalyzing || analysisError || !source.trim())return;
     resultVisible=true;
-    window.requestAnimationFrame(()=>document.getElementById('result-title')?.scrollIntoView({behavior:'smooth',block:'start'}));
+    void goToStep(2);
   }
 
   function cancelAnalysis():void{
     latestJob++;
+    window.clearTimeout(debounceTimer);
+    hideAnalysisProgress();
     scanner?.terminate();
     scanner=null;
     workerBusy=false;
@@ -402,17 +575,51 @@
   }
   let hasDateOverride = $derived(Object.values(replacementRules).some(rule=>rule.mode==='shift-date'));
   let preview = $derived(splitForPreview(prepared.text,prepared.reviewSpans,prepared.replacementSpans));
-  let inversePartial = $derived(restoreShiftedPartialDates(
-    reply, exportSnapshot?.partialDates ?? prepared.partialDates,
-    {numericOrder:replyNumericOrder,offsetDays:exportSnapshot?.offset ?? dateOffset,
-      shiftedFullDates:exportSnapshot?.shiftedDates ?? prepared.dates.map(date=>date.shiftedIso)}
+  let restored = $derived(restoreForReview(
+    reply,exportSnapshot?.mapping ?? prepared.mapping,
+    exportSnapshot?.shiftedDates ?? prepared.dates.map(date=>date.shiftedIso),
+    exportSnapshot?.partialDates ?? prepared.partialDates,
+    exportSnapshot?.offset ?? dateOffset,numericOrder,true
   ));
-  let inverseDates = $derived(restoreShiftedDates(
-    inversePartial.text,exportSnapshot?.shiftedDates ?? prepared.dates.map(date=>date.shiftedIso),
-    exportSnapshot?.offset ?? dateOffset,
-    {numericOrder:replyNumericOrder,restoreDerivedDates:(exportSnapshot?.partialDates ?? prepared.partialDates).length>0}
-  ));
-  let restored = $derived(restoreText(inverseDates.text,exportSnapshot?.mapping ?? prepared.mapping));
+  let restoreReviewSpans=$state<RestorationSpan[]>([]);
+  let restoreReviewStatus=$state<'idle'|'checking'|'done'|'error'>('idle');
+  let restorePreview=$derived(splitForPreview(restored.text,restoreReviewSpans,[]));
+  let restoreReviewJob=0;
+  // A separate short-lived worker keeps a large response from delaying source edits.
+  // Cleanup invalidates old results and terminates the worker on edits/reset.
+  $effect(()=>{
+    const request:RestoreScreenRequest={
+      type:'screen-restoration',id:++restoreReviewJob,text:restored.text,
+      restored:$state.snapshot(restored.restoredSpans),issues:$state.snapshot(restored.issueSpans),
+      numericOrder:numericOrder,enabledKinds:$state.snapshot(enabledKinds),
+      learned:consentState==='on'?$state.snapshot(learnedRules):[]
+    };
+    restoreReviewSpans=request.issues;
+    if(!request.text.trim()){restoreReviewStatus='idle';return;}
+    restoreReviewStatus='checking';
+    let worker:Worker|undefined;
+    let cancelled=false;
+    const timer=window.setTimeout(()=>{
+      try{
+        worker=new ScanWorker();
+        worker.onmessage=(event:MessageEvent<AnalysisMessage>)=>{
+          const message=event.data;
+          if(cancelled || message.type==='ready' || message.id!==request.id)return;
+          if(message.type==='screen-result'){
+            restoreReviewSpans=message.spans;
+            restoreReviewStatus='done';
+            worker?.terminate();
+          }else if(message.type==='error'){
+            restoreReviewStatus='error';
+            worker?.terminate();
+          }
+        };
+        worker.onerror=()=>{if(!cancelled)restoreReviewStatus='error';worker?.terminate();};
+        worker.postMessage(request);
+      }catch{restoreReviewStatus='error';worker?.terminate();}
+    },500);
+    return ()=>{cancelled=true;window.clearTimeout(timer);worker?.terminate();};
+  });
   let selectedHit = $derived(findings.find(hit => hit.id === menu?.id));
   let learnedByKey = $derived(new Map(learnedRules.map(rule=>[rule.key,rule])));
   let selectedLearnedRule = $derived(selectedHit
@@ -437,13 +644,13 @@
     ignoredPlaces = remapFindings(ignoredPlaces, changes, next, 'exact');
     source = next;
     resultVisible = false;
+    workflowStep = 1;
     reply = '';
     menu = null;
     quickAction = null;
     selectionReplacementMode = 'default';
     bulkDeselectedIds = [];
     notice = '';
-    if(!next.trim())reviewPromptHandled=false;
   }
 
   function popoverPosition(anchor: {left:number;top:number;bottom:number}, width:number, height:number): {x:number;y:number} {
@@ -461,7 +668,7 @@
   function onSelect(from: number, to: number, position?: {x: number; y: number; top: number}): void {
     if(from!==selectedRange.from || to!==selectedRange.to)bulkDeselectedIds=[];
     selectedRange = {from, to};
-    const bulk = findingsWithinSelection(findings,from,to).length>=2;
+    const bulk = findingsWithinSelection(findings,from,to).length>=1;
     quickAction = to > from && position
       ? popoverPosition({left:position.x, top:position.top, bottom:position.y}, bulk?392:322, bulk?440:250)
       : null;
@@ -471,7 +678,7 @@
     if (quickAction) {
       const anchor = markedEditor?.selectionAnchor();
       quickAction = anchor
-        ? popoverPosition({left:anchor.x, top:anchor.top, bottom:anchor.y}, selectionHits.length>=2?392:322, selectionHits.length>=2?440:250)
+        ? popoverPosition({left:anchor.x, top:anchor.top, bottom:anchor.y}, selectionHits.length>=1?392:322, selectionHits.length>=1?440:250)
         : null;
     }
     if (menu) {
@@ -501,7 +708,7 @@
     menu = null;
     quickAction = null;
     selectedRange = {from: 0, to: 0};
-    notice = t("Auswahl wird pseudonymisiert. Bei aktiviertem Gedächtnis gilt die Regel auch für spätere Texte.");
+    notice = t(rememberSelection?"Auswahl wird pseudonymisiert. Bei aktiviertem Gedächtnis gilt die Regel auch für spätere Texte.":"Auswahl wird nur für diesen Text pseudonymisiert.");
   }
 
   function addManual(kind: Kind): void {
@@ -656,10 +863,11 @@
     // an inconsistent per-occurrence replacement that breaks chronology.
     if(group.kind==='DATE' && (prepared.dates.some(item=>sameTerm(item.original,group.text)) ||
        prepared.partialDates.some(item=>sameTerm(item.original,group.text)))){
-      const fullOriginal=parseDate(group.text,{numericOrder});
-      const fullTarget=parseDate(token,{numericOrder});
-      const partialOriginal=parsePartialDate(group.text,{numericOrder});
-      const partialTarget=parsePartialDate(token,{numericOrder});
+      const order=resolveNumericDateOrder(numericOrder,source);
+      const fullOriginal=parseDate(group.text,{numericOrder:order});
+      const fullTarget=parseDate(token,{numericOrder:order});
+      const partialOriginal=parsePartialDate(group.text,{numericOrder:order});
+      const partialTarget=parsePartialDate(token,{numericOrder:order});
       const origIso=fullOriginal?.iso ?? (partialOriginal && partialOriginalIso(partialOriginal));
       const targetIso=fullTarget?.iso ?? (partialTarget && partialOriginalIso(partialTarget));
       const offset=partialOriginal && partialTarget
@@ -721,6 +929,8 @@
 
   function resetAll(): void {
     source = '';
+    // A confirmed new document must not retain the previous editor undo history.
+    editorGeneration++;
     manual = [];
     ignoredPlaces = [];
     ignoredTerms = [];
@@ -732,15 +942,12 @@
     dateOffsetMode = 'random';
     analysisError = '';
     dateOffset = randomDateOffset();
-    numericOrder = 'auto';
-    replyNumericOrder = 'auto';
     exportSnapshot = null;
     resultVisible = false;
+    void goToStep(1);
     findingsDialog?.close();
     reviewDialog?.close();
     faqDialog?.close();
-    window.clearTimeout(reviewPromptTimer);
-    reviewPromptHandled=false;
     copyWarningAcceptedJob=-1;
     editingReplacement = null;
     replacementError = '';
@@ -765,7 +972,7 @@
     };
     const job=latestJob;
     clearMaskedCopyFeedback();
-    const success=await copy(prepared.text,'Pseudonymisierter Text',false);
+    const success=await copy(clipboardText(prepared.text,includeAIInstructions,instructionModes(prepared)),'Pseudonymisierter Text',false);
     if(success)exportSnapshot=snapshot;
     if(job!==latestJob)return;
     maskedCopyFeedback=success?'success':'error';
@@ -805,7 +1012,7 @@
 </script>
 
 <svelte:head>
-  <title>{t('Anonymat 2.0 · Lokale Pseudonymisierung')}</title>
+  <title>Anonymat {appVersion} · {t('Lokale Pseudonymisierung')}</title>
   <meta name="description" content={t('Anonymat 2.0 – Texte lokal pseudonymisieren und wiederherstellen. Offline und ohne Datenübertragung.')} />
 </svelte:head>
 
@@ -862,37 +1069,31 @@
           <path d="m8.5 12 2.3 2.3 4.8-4.8" stroke-linecap="round"/>
         </svg>
       </div>
-      <div>
-        <div class="brand-name">Anonymat</div>
-        <div class="brand-subtitle">{t("Lokal im Browser · ohne Textübertragung")}</div>
-      </div>
+      <h1 class="brand-name">Anonymat</h1>
     </div>
+    {#if import.meta.env.PROD}
+      <a class="app-download topbar-download" href={downloadUrl.href} download={downloadName} aria-label={t("HTML-App herunterladen")} title={t("HTML-App herunterladen")}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+        <span>{t("HTML herunterladen")}</span>
+      </a>
+    {/if}
     <div class="topbar-actions">
       <button class="faq-trigger" type="button" onclick={() => {quickAction=null;menu=null;faqDialog?.showModal();}}>{t("Hilfe & FAQ")}</button>
-      <button class="settings-trigger" type="button" onclick={() => settingsDialog?.showModal()} aria-label={t("Einstellungen öffnen")}>
+      <button class="settings-trigger" type="button" onclick={openSettings} aria-label={t("Einstellungen öffnen")}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="4"/></svg>
         <span>{t("Einstellungen")}</span>
       </button>
-      <a class="github-link" href="https://github.com/Uli-Z/Anonymat" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+      <button class="about-trigger" type="button" onclick={openAbout} aria-label={t("Über Anonymat")} title={t("Über Anonymat")}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/></svg>
+        <span>{t("Über Anonymat")}</span>
+      </button>
+      <button class="reset-button" type="button" onclick={requestReset} aria-label={t("Neuer Text")} title={t("Neuer Text")} disabled={!source && !reply && !exportSnapshot}>↺ <span>{t("Neuer Text")}</span></button>
     </div>
   </header>
 
   <main class="main-content">
-    <div class="page-heading">
-      <div>
-        <h1>{t("Texte pseudonymisieren")}</h1>
-      </div>
-      <button class="reset-button" type="button" onclick={resetAll} disabled={!source && !reply}>↺ <span>{t("Neuer Text")}</span></button>
-    </div>
 
-    <div class="step-heading">
-      <div class="step-number">1</div>
-      <div>
-        <h2>{t("Text vorbereiten")}</h2>
-      </div>
-    </div>
-
-    {#if isAnalyzing || analysisError}
+    {#if analysisError || (progressVisible && workflowStep!==1)}
       <section class="analysis-banner" aria-label={t("Analysefortschritt")} role="status">
         <div class="analysis-banner-content">
           <div>
@@ -911,6 +1112,18 @@
       </section>
     {/if}
 
+    <div class="workflow-viewport">
+      <div class="workflow-track" style:transform={'translateY(-'+((workflowStep-1)*100)+'%)'}>
+      <section class="workflow-stage" data-step="1" inert={workflowStep!==1} aria-hidden={workflowStep!==1} aria-labelledby="workflow-heading-1">
+    <div class="step-heading">
+      <div class="step-number">1</div>
+      <div>
+        <h2 id="workflow-heading-1" tabindex="-1">{t("Originaltext bearbeiten")}</h2>
+      </div>
+    </div>
+
+
+
     <div class="editing-workspace">
       <section class="panel editor-panel" aria-labelledby="source-title">
         <div class="panel-heading">
@@ -925,22 +1138,39 @@
           </div>
           <span class="quiet-count">{source.length.toLocaleString(language==='de'?'de-DE':'en-US')} {t('Zeichen')}</span>
         </div>
+        {#key editorGeneration}
         <MarkedEditor bind:this={markedEditor} language={language} value={source} marks={editorMarks} onChange={onSourceChange} onSelect={onSelect} onHit={onHit} onViewportChange={onEditorViewportChange} />
-        <div class="editor-actions">
-          <button type="button" class="secondary-button" onclick={() => { quickAction=null; menu=null; findingsDialog?.showModal(); }}>
+        {/key}
+        <div class="editor-actions source-actions">
+          <button type="button" class="secondary-button" onclick={() => { quickAction=null; menu=null; if(pendingGroups.length)reviewDialog?.showModal();else findingsDialog?.showModal(); }}>
             {#if pendingGroups.length}{t('Vorschläge prüfen')} ({pendingGroups.length}){:else}{t('Ersetzungen anzeigen')} ({groups.length}){/if}
           </button>
-          <button type="button" class="primary-button" onclick={openResult} disabled={!source.trim() || isAnalyzing || !!analysisError}>
-            {t("Ergebnis prüfen")} <span aria-hidden="true">↓</span>
-          </button>
+          <div class="analysis-next" class:analyzing={progressVisible} class:pending-analysis={isAnalyzing}>
+            <button type="button" class="primary-button analysis-next-button" onclick={openResult} disabled={!source.trim() || isAnalyzing || !!analysisError} aria-busy={isAnalyzing} title={isAnalyzing?t(analysisStatus):undefined}>
+              {#if progressVisible}
+                <span class="analysis-next-fill" aria-hidden="true" style:width={analysisProgress+'%'}></span>
+              {/if}
+              <span class="analysis-next-label">{t("Pseudonymisierten Text prüfen")}</span>
+              <span class="analysis-next-arrow" aria-hidden="true">↓</span>
+            </button>
+            {#if isAnalyzing}
+              <button type="button" class="analysis-next-cancel" onclick={cancelAnalysis} aria-label={t("Abbrechen")} title={t("Abbrechen")}>×</button>
+              {#if progressVisible}
+              <progress class="analysis-next-progress" value={analysisProgress} max="100" aria-label={t("Analysefortschritt")}></progress>
+              <span class="analysis-next-status" role="status">{t(analysisStatus)}</span>
+              {/if}
+            {/if}
+          </div>
         </div>
       </section>
     </div>
 
+      </section>
+      <section class="workflow-stage" data-step="2" inert={workflowStep!==2} aria-hidden={workflowStep!==2} aria-labelledby="workflow-heading-2">
     <div class="step-heading second-step">
       <div class="step-number">2</div>
       <div>
-        <h2>{t("Ergebnis prüfen")}</h2>
+        <h2 id="workflow-heading-2" tabindex="-1">{t("Pseudonymisierten Text prüfen")}</h2>
       </div>
     </div>
 
@@ -984,13 +1214,14 @@
           <span class="preview-empty">{t("Hier erscheint die Vorschau mit den ersetzten Angaben.")}</span>
         {/if}
       </div>
+      <div class="result-notices">
       {#if resultVisible && pending.length}
         <div class="proposal-review-banner" role="status">
           <div class="proposal-review-copy">
             <strong>{pendingGroups.length} {pendingGroups.length===1?t('Vorschlag ist'):t('Vorschläge sind')} {t('noch ungeprüft')}</strong>
             <p>{t("Orange markierte Angaben stehen weiterhin unverändert im Text und können Personen identifizierbar machen.")}</p>
           </div>
-          <button type="button" class="secondary-button" onclick={reviewIndividually}>{t("Vorschläge prüfen")}</button>
+          <button type="button" class="secondary-button" onclick={() => reviewDialog?.showModal()}>{t("Vorschläge prüfen")}</button>
         </div>
       {/if}
       {#if resultVisible && prepared.warnings.length}
@@ -999,12 +1230,18 @@
       {#if resultVisible && source.trim() && !isAnalyzing && !analysisError && prepared.mapping.length === 0 && prepared.dates.length === 0 && prepared.partialDates.length === 0}
         <div class="inline-warning">{t("Es sind keine Angaben markiert. Bitte prüfe den Originaltext, bevor du ihn weitergibst.")}</div>
       {/if}
+      </div>
+      <div class="editor-actions">
+        <button type="button" class="secondary-button" onclick={()=>goToStep(1)}>↑ {t("Originaltext bearbeiten")}</button>
+        <button type="button" class="primary-button" onclick={()=>goToStep(3)} disabled={!resultVisible || isAnalyzing || !!analysisError}>{t("KI-Antwort einfügen")} ↓</button>
+      </div>
     </section>
-
+      </section>
+      <section class="workflow-stage" data-step="3" inert={workflowStep!==3} aria-hidden={workflowStep!==3} aria-labelledby="workflow-heading-3">
     <div class="step-heading third-step">
       <div class="step-number">3</div>
       <div>
-        <h2>{t("KI-Ergebnis zurückübersetzen")}</h2>
+        <h2 id="workflow-heading-3" tabindex="-1">{t("KI-Antwort zurückübersetzen")}</h2>
       </div>
     </div>
 
@@ -1022,31 +1259,54 @@
           <div><h3 id="restored-title">{t("Wiederhergestellter Text")}</h3></div>
           <button class="secondary-button" type="button" disabled={!reply.trim()} onclick={() => copy(restored.text, 'Wiederhergestellter Text')}>⧉ {t('Kopieren')}</button>
         </div>
-        <div class="restore-preview">{#if reply.trim()}{restored.text}{:else}<span class="preview-empty">{t("Die Rückübersetzung wird hier angezeigt.")}</span>{/if}</div>
-        {#if reply.trim() && (inverseDates.warnings.length || inversePartial.warnings.length)}
-          <div class="inline-warning">{[...inversePartial.warnings,...inverseDates.warnings].map(message=>translateDiagnostic(language,message)).join(' ')}</div>
+        <div class="restore-preview">{#if reply.trim()}{#each restorePreview as part}{#if part.review}<mark class="restore-review-mark" title={t("Möglicherweise nicht wiederhergestellte oder neue Angabe")}>{part.value}</mark>{:else}{part.value}{/if}{/each}{:else}<span class="preview-empty">{t("Die Rückübersetzung wird hier angezeigt.")}</span>{/if}</div>
+        {#if reply.trim()}
+          {#if restoreReviewStatus==='checking'}
+            <p class="settings-note" role="status">{t("Rückübersetzung wird geprüft…")}</p>
+          {:else if restoreReviewStatus==='error'}
+            <div class="inline-warning" role="alert">{t("Prüfung der Rückübersetzung fehlgeschlagen. Bitte Text manuell prüfen.")}</div>
+          {:else if restoreReviewStatus==='done' && restoreReviewSpans.length}
+            <div class="inline-warning" role="status">{restoreReviewSpans.length} {t("markierte Stellen sind möglicherweise neu oder nicht wiederhergestellt. Bitte prüfen.")}</div>
+          {:else if restoreReviewStatus==='done'}
+            <p class="settings-note" role="status">{t("Keine weiteren Auffälligkeiten erkannt. Bitte den Text trotzdem prüfen.")}</p>
+          {/if}
         {/if}
-        {#if reply.trim() && (restored.missing.length || restored.unknown.length)}
-          <div class="inline-warning">
-            {#if restored.missing.length}{t('Nicht wiedergefunden:')} {restored.missing.join(', ')}. {/if}
-            {#if restored.unknown.length}{t('Unbekannte Tokens:')} {restored.unknown.join(', ')}.{/if}
-            {t('Bitte das Ergebnis prüfen.')}
+        {#if reply.trim() && restored.warnings.length}
+          <div class="inline-warning">{restored.warnings.map(message=>translateDiagnostic(language,message)).join(' ')}</div>
+        {/if}
+        {#if reply.trim() && restored.unknown.length}
+          <div class="inline-warning" role="alert">
+            {t('Unbekannte Tokens:')} {restored.unknown.join(', ')}.
+            {t('Bitte den wiederhergestellten Text prüfen.')}
           </div>
+        {/if}
+        {#if reply.trim() && restored.missing.length}
+          <details class="settings-details">
+            <summary>{t('Nicht wiedergefunden:')} {restored.missing.length}</summary>
+            <p>{restored.missing.join(', ')}</p>
+          </details>
         {/if}
       </section>
     </div>
 
-    {#if notice}<div class="toast" role="status">{t(notice)}</div>{/if}
+    <div class="editor-actions workflow-restore-actions">
+      <button type="button" class="secondary-button" onclick={()=>goToStep(2)}>↑ {t("Zum pseudonymisierten Text")}</button>
+      <button type="button" class="secondary-button" onclick={()=>goToStep(1)}>{t("Originaltext bearbeiten")}</button>
+    </div>
+      </section>
+      </div>
+    </div>
+    {#if notice}<div class="toast workflow-toast" role="status">{t(notice)}</div>{/if}
   </main>
 
-  <footer class="site-footer"><span>Anonymat 2.0 Alpha · Open Source</span><span>{t("Automatische Erkennung ist nicht vollständig – vor Weitergabe prüfen.")}</span></footer>
+  <footer class="site-footer"><span>Anonymat {appVersion} · Open Source</span><span>{t("Automatische Erkennung ist nicht vollständig – vor Weitergabe prüfen.")}</span></footer>
 
       <dialog class="findings-dialog" bind:this={findingsDialog} aria-labelledby="findings-title">
         <div class="panel-heading">
           <div>
             <h3 id="findings-title">{t("Erkannte Angaben")}</h3>
           </div>
-          <div class="findings-dialog-actions"><form method="dialog"><button class="settings-close" type="submit" aria-label={t("Ersetzungen schließen")}>×</button></form></div>
+          <div class="findings-dialog-actions">{#if pendingGroups.length}<button type="button" class="secondary-button" onclick={() => { findingsDialog?.close(); reviewDialog?.showModal(); }}>{t("Vorschläge prüfen")} ({pendingGroups.length})</button>{/if}<form method="dialog"><button class="settings-close" type="submit" aria-label={t("Ersetzungen schließen")}>×</button></form></div>
         </div>
         <div class="findings-body">
           {#if groups.length === 0}
@@ -1056,6 +1316,7 @@
               <p>{t("Markiere Textstellen direkt im Originaltext.")}</p>
             </div>
           {:else}
+            <label class="remember-selection"><input type="checkbox" aria-label={t("Dauerhaft merken")} checked={rememberSelection} disabled={!memoryStartupReady} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}<small class="remember-explanation">{t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")}</small></span></label>
             <div class="list-caption">{active.length} {t('von')} {findings.length} {t('Textstellen aktiv')} · {groups.length} {t('unterschiedliche Begriffe')}</div>
             <div class="findings-list">
               {#each groups as group (group.key)}
@@ -1156,25 +1417,83 @@
     <div class="settings-body">
       <p>{t('Die Mustererkennung hat')} {pendingGroups.length} {t('mögliche personenbezogene Begriffe gefunden. Sie wurden noch nicht pseudonymisiert.')}</p>
       <p>{t("Du kannst alle übernehmen oder die Vorschläge einzeln prüfen.")}</p>
+      <label class="remember-selection"><input type="checkbox" aria-label={t("Dauerhaft merken")} checked={rememberSelection} disabled={!memoryStartupReady} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}<small class="remember-explanation">{t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")}</small></span></label>
       <p class="settings-note">{t("Bitte prüfe auch bei einer Sammelübernahme den vollständigen Ergebnistext.")}</p>
     </div>
     <div class="review-actions">
       <button type="button" class="secondary-button" onclick={() => reviewDialog?.close()}>{t("Später")}</button>
       <button type="button" class="secondary-button" onclick={reviewIndividually}>{t("Einzeln prüfen")}</button>
-      <button type="button" class="primary-button" onclick={acceptAllSuggestions}>{t("Alle übernehmen")}</button>
+      <button type="button" class="primary-button" onclick={()=>acceptAllSuggestions()}>{t("Alle übernehmen")}</button>
     </div>
   </dialog>
 
-  <dialog class="consent-dialog" bind:this={consentDialog} aria-labelledby="consent-title">
-    <div class="settings-header"><h2 id="consent-title">{t("Ersetzungen dauerhaft merken?")}</h2></div>
-    <div class="settings-body">
-      <p>{t("Anonymat kann manuell bestätigte Begriffe samt Kategorie in diesem Browser speichern. In zukünftigen Texten werden diese Begriffe dann automatisch pseudonymisiert, ohne erneut nachzufragen.")}</p>
-      <p>{t("Auch Namen und andere personenbezogene Angaben werden dabei im Klartext im Browserprofil gespeichert. Vollständige Texte und Platzhalter-Zuordnungen werden nicht gespeichert. In den Einstellungen kannst du die Regeln einzeln oder vollständig löschen.")}</p>
+  <dialog class="reset-dialog" bind:this={resetDialog} aria-labelledby="reset-title" aria-describedby="reset-description">
+    <div class="settings-header">
+      <div><h2 id="reset-title">{t("Neuen Text beginnen?")}</h2></div>
+      <form method="dialog"><button type="submit" class="settings-close" aria-label={t("Abbrechen")}>×</button></form>
+    </div>
+    <div class="settings-body reset-dialog-body">
+      <p id="reset-description">{t("Der aktuelle Originaltext, alle Markierungen, Ersetzungen und die KI-Antwort werden verworfen. Eine spätere Rückübersetzung dieses Textes ist danach nicht mehr möglich. Dieser Vorgang kann nicht rückgängig gemacht werden.")}</p>
+      <p>{t("Dauerhaft gelernte Begriffe und gespeicherte Voreinstellungen bleiben erhalten.")}</p>
     </div>
     <div class="review-actions">
-      <button type="button" class="secondary-button" disabled={learningBusy} onclick={() => {void enableMemory(false);}}>{t("Nur diesen Text")}</button>
-      <button type="button" class="primary-button" disabled={learningBusy} onclick={() => {void enableMemory(true);}}>{learningBusy?t("Wird gespeichert…"):t("Lokales Gedächtnis aktivieren")}</button>
+      <form method="dialog"><button type="submit" class="secondary-button reset-cancel-button">{t("Abbrechen")}</button></form>
+      <button type="button" class="reset-confirm-button" onclick={confirmReset}>{t("Verwerfen und neu beginnen")}</button>
     </div>
+  </dialog>
+
+  <dialog class="about-dialog" bind:this={aboutDialog} aria-labelledby="about-title">
+    <div class="settings-header">
+      <div><h2 id="about-title">{t("Über Anonymat")}</h2><p>Version {appVersion} · Open Source</p></div>
+      <form method="dialog"><button type="submit" class="settings-close" aria-label={t("Info schließen")}>×</button></form>
+    </div>
+    <div class="settings-body faq-body">
+      <section>
+        <h3>{t("Projekt & Lizenz")}</h3>
+        <p>{t("Anonymat ist ein frei verfügbares, quelloffenes Hilfsmittel zur lokalen Pseudonymisierung. Es benötigt keine Installation und funktioniert als HTML-Datei auch offline.")}</p>
+        <div class="about-links">
+          <a href={repositoryUrl} target="_blank" rel="noopener noreferrer">GitHub · {t("Projekt & Quellcode")} ↗</a>
+          <a href={repositoryUrl+'/releases'} target="_blank" rel="noopener noreferrer">{t("Versionen & Downloads")} ↗</a>
+          <a href={repositoryUrl+'/blob/main/LICENSE'} target="_blank" rel="noopener noreferrer">GPL-3.0 ↗</a>
+          <a href={repositoryUrl+'/issues'} target="_blank" rel="noopener noreferrer">{t("Fehler melden")} ↗</a>
+        </div>
+      </section>
+      <section>
+        <h3>{t("Versionsprüfung")}</h3>
+        <p>{t("Installierte Version:")} {appVersion}</p>
+        <label class="remember-selection">
+          <input type="checkbox" checked={includePrereleases} disabled={releaseStatus==='loading'}
+            onchange={event=>{includePrereleases=event.currentTarget.checked;availableRelease=null;releaseStatus='idle';}}/>
+          <span>{t("Auch Vorabversionen berücksichtigen")}</span>
+        </label>
+        <p>{t("Nur auf Klick wird GitHub nach veröffentlichten Versionen gefragt. Dabei werden keine Texte, Ersetzungen oder gespeicherten Begriffe übertragen.")}</p>
+        <button type="button" class="secondary-button" disabled={releaseStatus==='loading'} onclick={()=>void checkForRelease()}>
+          {t(releaseStatus==='loading'?"Versionen werden geprüft…":"Nach Updates suchen")}
+        </button>
+        {#if releaseStatus==='ready' && availableRelease}
+          <div role="status">
+            <p>{t("Verfügbare Version:")} {availableRelease.version} · {t(availableRelease.prerelease?"Vorabversion":"Stabile Version")}</p>
+            <p>{t(compareVersions(availableRelease.version,appVersion)>0?"Eine neuere Version ist verfügbar.":compareVersions(availableRelease.version,appVersion)===0?"Diese Version ist aktuell.":"Die installierte Version ist neuer als die gefundene Veröffentlichung.")}</p>
+            <a href={availableRelease.url} target="_blank" rel="noopener noreferrer">{t("Veröffentlichung öffnen")} ↗</a>
+          </div>
+        {:else if releaseStatus==='error'}
+          <p role="status">{t("Versionsprüfung nicht möglich. Prüfe die Internetverbindung oder öffne die Versionsseite manuell.")}</p>
+        {/if}
+      </section>
+      <section>
+        <h3>{t("Haftung & Verantwortung")}</h3>
+        <p>{t("Die Software wird ohne Gewährleistung für Richtigkeit, Vollständigkeit oder Eignung für einen bestimmten Zweck bereitgestellt. Eine Haftung wird im gesetzlich zulässigen Umfang ausgeschlossen.")}</p>
+        <p>{t("Pseudonymisierung ist keine garantierte Anonymisierung. Prüfe den gesamten Ergebnistext vor jeder Weitergabe. Du bist selbst für den rechtmäßigen Umgang mit personenbezogenen Daten und die Auswahl externer Dienste verantwortlich.")}</p>
+      </section>
+      <section>
+        <h3>{t("Datenschutz & Offline-Nutzung")}</h3>
+        <p>{t("Deine Texte und Zuordnungen werden lokal verarbeitet und nicht an einen Server gesendet. Der HTML-Download enthält ausschließlich die Programmdatei, keine Eingaben, Ersetzungen oder gespeicherten Begriffe.")}</p>
+        {#if import.meta.env.PROD}
+          <a class="app-download about-download" href={downloadUrl.href} download={downloadName}>{t("HTML-App herunterladen")} · {appVersion}</a>
+        {/if}
+      </section>
+    </div>
+    <div class="settings-footer"><form method="dialog"><button type="submit" class="primary-button">{t("Schließen")}</button></form></div>
   </dialog>
 
   <dialog class="faq-dialog" bind:this={faqDialog} aria-labelledby="faq-title">
@@ -1245,6 +1564,23 @@
           <p>{t("Gilt für Personen, Vor- und Nachnamen, Straßen, Adressen und Orte. Andere Angaben bleiben Platzhalter. Einzelne Fundstellen können abweichend eingestellt werden.")}</p>
         </div>
       </section>
+      <section class="settings-section" aria-labelledby="settings-ai">
+        <h3 id="settings-ai">{t("KI-Hinweis")}</h3>
+        <label class="settings-toggle">
+          <input type="checkbox" checked={includeAIInstructions} disabled={!aiPreferenceReady||aiPreferenceSaving} onchange={event=>void changeAIInstructions(event.currentTarget.checked)}/>
+          <span><strong>{t("Englische KI-Anweisung beim Kopieren voranstellen")}</strong><small>{t("Standardmäßig deaktiviert. Fügt dem kopierten Text eine englische Anweisung zum Umgang mit Pseudonymen und verschobenen Daten hinzu.")}</small></span>
+        </label>
+        {#if aiPreferenceSaving}<p class="settings-note" role="status">{t("Wird gespeichert…")}</p>{/if}
+        {#if aiPreferenceStorageError}
+          <p class="settings-note" role="status">{t("Diese Einstellung konnte nicht zuverlässig dauerhaft gespeichert werden. Sie bleibt im aktuellen Fenster aktiv.")}</p>
+        {/if}
+        {#if includeAIInstructions}
+          <details class="settings-details">
+            <summary>{t("KI-Anweisung anzeigen")}</summary>
+            <p lang="en" style="white-space:pre-wrap">{buildAIInstructions(instructionModes(prepared))}</p>
+          </details>
+        {/if}
+      </section>
       <section class="settings-section" aria-labelledby="settings-dates">
         <h3 id="settings-dates">{t("Datumsangaben")}</h3>
         <label class="settings-toggle">
@@ -1279,12 +1615,12 @@
           </div>
         {/if}
         <div class="settings-field">
-          <label for="source-date-order">{t("Mehrdeutige Zahlenformate im Original")}</label>
-          <select id="source-date-order" bind:value={numericOrder}>
-            <option value="auto">{t("Nicht verändern und warnen")}</option>
-            <option value="DMY">{t("Tag/Monat/Jahr")}</option>
-            <option value="MDY">{t("Monat/Tag/Jahr (US)")}</option>
+          <label for="source-date-order">{t("Datumsformat für englischsprachige Texte")}</label>
+          <select id="source-date-order" value={numericOrder} onchange={event=>changeNumericOrder(event.currentTarget.value)}>
+            <option value="locale">{t("Europäisch / britisch (TT/MM/JJJJ)")}</option>
+            <option value="locale-us">{t("Amerikanisch (MM/TT/JJJJ)")}</option>
           </select>
+          <p>{t("Andere und nicht eindeutig englische Texte verwenden Tag/Monat/Jahr. Bekannte verschobene Daten und eindeutige Kalendertage haben Vorrang. Die Einstellung gilt für Original und KI-Antwort.")}</p>
         </div>
         <p class="settings-note">{t("Verschobene Daten sind pseudonymisiert, nicht vollständig anonymisiert. Bitte auf indirekte Identifizierbarkeit prüfen.")}</p>
       </section>
@@ -1301,6 +1637,12 @@
           {/each}
         </div>
         <p class="settings-note">{t("Das Ausschalten verhindert die automatische Erkennung in dieser Kategorie. Manuelle Markierungen bleiben möglich.")}</p>
+        <label class="selection-mode-control">
+          {t("Ganze Zahlen bis einschließlich (Betrag) beibehalten")}
+          <input type="number" min="9" max="999999" step="1" value={enabledKinds.smallIntegerLimit??9}
+            onchange={event=>{const value=validSmallIntegerLimit(event.currentTarget.valueAsNumber);event.currentTarget.value=String(value);changeSmallIntegerLimit(value);}}/>
+        </label>
+        <p class="settings-note">{t("Gilt für automatisch erkannte ganze Zahlen ohne Trennzeichen. Dezimalzahlen, gruppierte Zahlen und andere Kategorien bleiben unverändert.")}</p>
         <details class="settings-details">
           <summary>{t("Lexika und Quellen")}</summary>
           <p>{#if lexiconCounts}
@@ -1319,10 +1661,18 @@
       <section class="settings-section" aria-labelledby="settings-learning">
         <h3 id="settings-learning">{t("Gelernte Ersetzungen")}</h3>
         <label class="settings-toggle">
-          <input type="checkbox" checked={consentState==='on'} onchange={event=>{void enableMemory(event.currentTarget.checked);}} />
-          <span><strong>{t("Manuelle Ersetzungen merken")}</strong><small>{t("Bestätigte Begriffe werden künftig automatisch pseudonymisiert. Die Originalbegriffe bleiben lokal im Browserprofil gespeichert.")}</small></span>
+          <input type="checkbox" checked={consentState==='on'} disabled={!memoryStartupReady||learningBusy} onchange={event=>{void enableMemory(event.currentTarget.checked);}} />
+          <span><strong>{t("Manuelle Ersetzungen merken")}</strong><small>{t("Dauerhaft gemerkte Begriffe werden künftig automatisch pseudonymisiert. Die Originalbegriffe bleiben lokal im Browserprofil gespeichert.")}</small></span>
         </label>
         {#if consentState==='on'}
+          <p class="settings-note">{t("Nur Begriffe mit aktivierter Option „Dauerhaft merken“ werden neu gespeichert.")}</p>
+          {#if memoryLoadState==='loading'}<p role="status">{t("Gespeicherte Begriffe werden geladen…")}</p>{/if}
+          {#if memoryLoadState==='error'}
+            <div class="inline-warning" role="alert">{t("Gespeicherte Begriffe konnten nicht geladen werden. Bitte erneut versuchen.")}</div>
+            <button type="button" class="secondary-button" onclick={()=>void reloadLearnedRules()}>{t("Erneut laden")}</button>
+          {/if}
+          <p class="settings-note">{t(persistenceStatus==='granted'?"Der Browser hat persistenten Speicher gewährt.":persistenceStatus==='unavailable'?"Persistenter Speicherschutz ist in diesem Browser nicht verfügbar.":persistenceStatus==='not-granted'?"Der Browser kann gespeicherte Daten automatisch löschen.":"Der Schutz des lokalen Speichers ist noch nicht geprüft.")}</p>
+          {#if persistenceStatus!=='granted'}<button type="button" class="secondary-button" onclick={()=>void requestPersistentStorage()}>{t("Persistenten Speicher anfragen")}</button>{/if}
           <p class="settings-note">{learnedRules.length} {learnedRules.length===1?t('gespeicherter Begriff. Er wird in zukünftigen Texten automatisch pseudonymisiert.'):t('gespeicherte Begriffe. Sie werden in zukünftigen Texten automatisch pseudonymisiert.')}</p>
           {#if learnedRules.length}
             <div class="learned-list">
@@ -1344,18 +1694,7 @@
         {/if}
       </section>
 
-      <section class="settings-section" aria-labelledby="settings-reply">
-        <h3 id="settings-reply">{t("Rückübersetzung")}</h3>
-        <div class="settings-field">
-          <label for="reply-date-order">{t("Mehrdeutige Zahlenformate in KI-Antworten")}</label>
-          <select id="reply-date-order" bind:value={replyNumericOrder}>
-            <option value="auto">{t("Nicht verändern und warnen")}</option>
-            <option value="DMY">{t("Tag/Monat/Jahr")}</option>
-            <option value="MDY">{t("Monat/Tag/Jahr (US)")}</option>
-          </select>
-          <p>{t("Bei übersetzten Datumsangaben kann eine andere Tag-Monat-Reihenfolge nötig sein.")}</p>
-        </div>
-      </section>
+
     </div>
     <div class="settings-footer">
       <span>{t("Änderungen werden direkt lokal übernommen.")}</span>
@@ -1364,14 +1703,14 @@
   </dialog>
 
   {#if quickAction && selectedRange.to > selectedRange.from && !menu}
-    <div class={'selection-popover'+(selectionHits.length>=2?' selection-popover--bulk':'')} style={'left:' + quickAction.x + 'px;top:' + quickAction.y + 'px'}
+    <div class={'selection-popover'+(selectionHits.length>=1?' selection-popover--bulk':'')} style={'left:' + quickAction.x + 'px;top:' + quickAction.y + 'px'}
       onpointerdown={(event) => { if (!(event.target instanceof Element && event.target.closest('select,input,label'))) event.preventDefault(); }}
       role="dialog" tabindex="-1" aria-label={t("Textauswahl pseudonymisieren")}>
       <div class="selection-popover-heading">
-        <strong>{selectionHits.length>=2 ? selectionHits.length+' '+t("Fundstellen in Auswahl") : t("Auswahl pseudonymisieren")}</strong>
+        <strong>{selectionHits.length>=1 ? selectionHits.length+' '+t("Fundstellen in Auswahl") : t("Auswahl pseudonymisieren")}</strong>
         <button class="popover-close" type="button" aria-label={t("Auswahlmenü schließen")} onclick={() => quickAction = null}>×</button>
       </div>
-      {#if selectionHits.length>=2}
+      {#if selectionHits.length>=1}
         <div class="selection-bulk-list" aria-label={t("Fundstellen im markierten Bereich")}>
           {#each selectionHits as hit (hit.id)}
             <label class="selection-bulk-item">
@@ -1398,11 +1737,14 @@
             <option value="synthetic">{t("Pseudonym (Namen und Orte)")}</option>
           </select>
         </label>
+        <label class="remember-selection"><input type="checkbox" aria-label={t("Dauerhaft merken")} checked={rememberSelection} disabled={!memoryStartupReady} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}<small class="remember-explanation">{t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")}</small></span></label>
         <div class="selection-bulk-actions">
           <button type="button" class="selection-bulk-confirm" disabled={!bulkChosenHits.length} onclick={()=>applyBulkSelection('mask')}>{t("Ausgewählte pseudonymisieren")} ({bulkChosenHits.length})</button>
           <button type="button" class="selection-bulk-ignore" disabled={!bulkChosenHits.length} onclick={()=>applyBulkSelection('exclude')}>{t("Ausgewählte nicht ersetzen")}</button>
         </div>
-      {:else}
+      {/if}
+      {#if selectionHits.length===0}
+      <label class="remember-selection"><input type="checkbox" aria-label={t("Dauerhaft merken")} checked={rememberSelection} disabled={!memoryStartupReady} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}<small class="remember-explanation">{t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")}</small></span></label>
       <label class="selection-mode-control">
         {t("Ersetzen durch")}
         <select aria-label={t("Ersetzung für Textauswahl")} bind:value={selectionReplacementMode}>
@@ -1411,6 +1753,9 @@
           <option value="synthetic">{t("Pseudonym (Namen und Orte)")}</option>
         </select>
       </label>
+      {/if}
+      {#if selectionHits.length<=1}
+      {#if selectionHits.length===1}<p class="settings-note">{t("Oder die gesamte Auswahl neu zuordnen:")}</p>{/if}
       <button class="selection-default" type="button" onclick={() => addManual('OTHER')}>
         <strong>{t("Sonstiges")}</strong><small>{t("Allgemeiner Platzhalter")}</small>
       </button>
@@ -1445,9 +1790,19 @@
         {/each}
       </select>
       <div class="hit-actions">
+        <label class="remember-selection"><input type="checkbox" aria-label={t("Dauerhaft merken")} checked={rememberSelection} disabled={!memoryStartupReady} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}<small class="remember-explanation">{t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")}</small></span></label>
+        {#if isActive(selectedHit) && !selectedLearnedRule}
+          <button type="button" disabled={!memoryStartupReady} title={t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")} onclick={()=>{chooseRememberSelection(true);recordLearning(selectedHit!.text,selectedHit!.kind);menu=null;}}>{t("Diesen Begriff dauerhaft speichern")}</button>
+        {/if}
         {#if !isActive(selectedHit)}
           <p class="hit-status hit-status-review">{t("Vorschlag – noch nicht pseudonymisiert")}</p>
           <button type="button" onclick={() => restoreOne(selectedHit!)}>{t("Vorschlag übernehmen")}</button>
+          {#if pendingGroups.length>1}
+            <button type="button" onclick={()=>acceptAllSuggestions()}>{t("Alle offenen Vorschläge übernehmen")} ({pendingGroups.length})</button>
+          {/if}
+          {#if pendingGroups.filter(group=>group.kind===selectedHit?.kind).length>1}
+            <button type="button" onclick={()=>acceptAllSuggestions(selectedHit!.kind)}>{t("Alle Vorschläge dieser Kategorie übernehmen")} ({pendingGroups.filter(group=>group.kind===selectedHit?.kind).length})</button>
+          {/if}
           <button type="button" onclick={() => ignoreEverywhere(selectedHit!)}>{t("Vorschlag verwerfen")}</button>
         {:else}
           <p class="hit-status hit-status-active">{t("Wird pseudonymisiert")}</p>
@@ -1461,6 +1816,14 @@
             {#if ruleMode(selectedHit.kind,selectedHit.text)==='custom-token'}<option value="custom-token">{t("Eigener Platzhalter")}</option>{/if}
           </select>
           <button type="button" onclick={() => suppressOne(selectedHit!)}>{t("Nur diese Stelle nicht ersetzen")}</button>
+          {#if selectedHit.kind==='NUMBER'}
+            <label class="selection-mode-control">
+              {t("Ganze Zahlen bis einschließlich (Betrag) beibehalten")}
+              <input type="number" min="9" max="999999" step="1" value={enabledKinds.smallIntegerLimit??9}
+                onchange={event=>changeSmallIntegerLimit(event.currentTarget.valueAsNumber)}/>
+            </label>
+            <button type="button" onclick={()=>{changeDetectionKind('NUMBER',false);menu=null;}}>{t("Automatische Zahlenerkennung ausschalten")}</button>
+          {/if}
           <button type="button" onclick={() => ignoreEverywhere(selectedHit!)}>{t("Begriff im ganzen Text nicht ersetzen")}</button>
         {/if}
         {#if splitFullName(selectedHit)}

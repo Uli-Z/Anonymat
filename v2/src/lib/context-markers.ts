@@ -1,3 +1,4 @@
+import { isClinicalAbbreviation } from './clinical-context';
 import type { Kind } from './detect-types';
 
 export interface ContextMarkerHit {
@@ -16,7 +17,7 @@ export function scanContextMarkers(source:string):ContextMarkerHit[]{
   const hits:ContextMarkerHit[]=[];
   for(const match of source.matchAll(BRACKETED)){
     // Leave generated and conventional custom placeholders alone.
-    if(EXISTING_TOKEN.test(match[0]))continue;
+    if(EXISTING_TOKEN.test(match[0]) || isClinicalAbbreviation(match[1]))continue;
     // Replace the brackets as well, avoiding nested replacement tokens.
     hits.push({kind:'OTHER',start:match.index,text:match[0],confidence:'certain'});
   }
@@ -25,6 +26,7 @@ export function scanContextMarkers(source:string):ContextMarkerHit[]{
     // is treated as a line ending, too. Require whitespace or line start
     // before slash to avoid URL paths, ratios and joined alternatives.
     const value=match[1];
+    if(isClinicalAbbreviation(value))continue;
     hits.push({kind:'LAST_NAME',start:match.index+match[0].indexOf(value),text:value,confidence:'review'});
   }
   return hits;

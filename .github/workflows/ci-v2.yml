@@ -1,7 +1,9 @@
 name: V2 checks
 
 on:
+  workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - "v2/**"
       - ".github/workflows/ci-v2.yml"
@@ -12,9 +14,22 @@ on:
       - ".github/workflows/ci-v2.yml"
       - ".github/workflows/pages.yml"
 
+concurrency:
+  group: v2-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   verify:
+    name: verify (${{ matrix.lexica }})
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        lexica: [bundled, full]
     defaults:
       run:
         working-directory: v2
@@ -23,6 +38,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Use npm 11 (same as release workflow)
+        run: npm install --global npm@11.21.3 --no-audit --no-fund
+      - uses: actions/setup-python@v5
+        if: matrix.lexica == 'full'
+        with:
+          python-version: "3.x"
+      - name: Generate full release dictionaries
+        if: matrix.lexica == 'full'
+        run: |
+          python3 scripts/generate-city-lexicon.py
+          python3 scripts/generate-ambiguity-lexicon.py
+          python3 scripts/generate-person-street-lexica.py
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Type and Svelte checks
@@ -35,6 +62,12 @@ jobs:
         run: npm run test:e2e
       - uses: actions/upload-artifact@v4
         with:
-          name: anonymat-v2-single-html
+          name: anonymat-v2-single-html-${{ matrix.lexica }}
           path: v2/dist/index.html
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-failure-${{ matrix.lexica }}
+          path: v2/test-results/
+          if-no-files-found: ignore

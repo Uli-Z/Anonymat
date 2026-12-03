@@ -5,6 +5,7 @@ import { bundledStreetCount } from '../src/lib/street-lexicon';
 import { bundledGivenNameCount,bundledFamilyNameCount } from '../src/lib/person-names';
 import { scanStreetLexicon } from '../src/lib/street-lexicon';
 import { detectPII } from '../src/lib/detect';
+import { scanPartialDates } from '../src/lib/partial-dates';
 
 function makeText(target:number):string{
   const part='Der Patient wurde untersucht. Laborwerte: Hb 9,1 g/dl und Puls 88/min. '+
@@ -30,6 +31,14 @@ describe('complete offline analysis performance',()=>{
     expect(hits.some(h=>h.kind==='PERSON' && h.text==='Anna Müller')).toBe(true);
     expect(hits.some(h=>h.kind==='CITY' && h.text==='Waren')).toBe(false);
   });
+  it('scales month-period and language analysis across many candidates',()=>{
+    const paragraph='Die Verlegung erfolgte nach Bremen-Ost am 10.12.2024. Anfang August, im September und März 2025. ';
+    const text=paragraph.repeat(4000);
+    const start=performance.now();
+    const found=scanPartialDates(text,{numericOrder:'locale-us'});
+    expect(found).toHaveLength(12000);
+    expect(performance.now()-start).toBeLessThan(8000);
+  },20000);
   it('benchmarks 10 KB, 100 KB and 1 MB whole-document scans with loaded lexica',()=>{
     const sizes=[10_000,100_000,1_000_000];
     const metrics:{chars:number;ms:number;found:number}[]=[];

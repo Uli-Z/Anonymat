@@ -40,8 +40,11 @@ npm run verify
 - The current version is defined in `v2/package.json`, not a root `version.txt`.
 
 ## Changes, tests and privacy
-- Keep the browser app fully local at runtime: no uploads of entered text, mappings, or remembered terms.
+- Keep all text processing fully local: no uploads of entered text, mappings, or remembered terms. The sole optional network operation in the app is a user-triggered, credential-free GitHub release-metadata check; never make it automatic or include document data.
 - Use synthetic data in tests. Add regression coverage for detection boundaries, overlapping matches, date shifts, and restoration of edited AI responses.
 - Distinguish uncertain review suggestions from accepted replacements. User review is essential: pseudonymization is not guaranteed anonymization.
 - Run `npm run verify` for functional changes. For browser UI changes, run Playwright tests as appropriate. Do not automatically publish releases for ordinary changes.
 - Keep source and docs aligned; remove references to discontinued build scripts and versions rather than keeping unused compatibility code.
+
+## Release notes
+- For every explicitly requested release, update `RELEASE_NOTES.md` in German and English: practical benefits, fixes, known limitations, and verification status. Keep stable and alpha channels separate and publish only after the current release commit passes the full build and browser tests.

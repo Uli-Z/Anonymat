@@ -1,6 +1,10 @@
 /** Lightweight shared definitions; do not load large offline dictionaries in UI. */
 export type Kind = 'PERSON' | 'FIRST_NAME' | 'LAST_NAME' | 'EMAIL' | 'PHONE' | 'IBAN' | 'DATE' | 'TIME' | 'ADDRESS' | 'STREET' | 'CITY' | 'POSTAL_CODE' | 'URL' | 'IP' | 'BIC' | 'ID' | 'LICENSE_PLATE' | 'NUMBER' | 'OTHER';
-export type DetectionSettings = Partial<Record<Kind, boolean>>;
+export type DetectionSettings = Partial<Record<Kind, boolean>> & { smallIntegerLimit?: number };
+/** Keep invalid or old stored settings at the historical default. */
+export function validSmallIntegerLimit(value:unknown):number{
+  return typeof value==='number' && Number.isSafeInteger(value) && value>=9 && value<=999999?value:9;
+}
 export interface Finding {
   id: string;
   kind: Kind;

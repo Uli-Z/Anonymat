@@ -1,30 +1,44 @@
-# Anonymat 2.0.1
+# Anonymat 2.1.0-alpha.6
 
-This maintenance release improves how separate calendar dates are handled in compact German date expressions and includes the recent usability improvements from Anonymat 2.0.
+Sechste Alpha zur praktischen Abnahme / Sixth preview for practical acceptance testing. Stable 2.0.1 remains unchanged.
 
-## Changes in 2.0.1
+## Deutsch
 
-- **Two independent dates, not a combined range finding.** `06.01.-10.01.2025` is detected as `06.01.` and `10.01.2025`, with two highlights that can be edited, confirmed, ignored or assigned different replacement modes individually. The dash stays unchanged.
-- **Consistent date shifting.** Both dates use the session's offset. For an abbreviated start date, the explicitly written year of the following date is used when needed for correct leap-year and year-boundary calculations, without joining the findings.
-- **Reversible AI replies.** Both dates can be restored independently; missing dates in an AI response do not cause spurious errors. Newly derived dates can also be restored using the original shift.
-- **Number defaults.** Single digits are excluded from automatic number masking. Multi-digit and decimal values remain detectable, and manual selections still work.
-- **Streamlined controls.** Multiple selected findings can be managed together, and all detection categories (including numbers) appear side-by-side in Settings.
+Diese Version konzentriert sich auf zuverlässigeres Arbeiten mit längeren medizinischen und allgemeinen Texten, weniger Unterbrechungen und sicherere Rückübersetzung.
 
-## In-place update (2026-11-24)
+- **Erkennung:** Verbesserte Anreden, Namen mit Initialen, Namensbestandteile und Bindestrich-Komposita. Medizinische Kürzel und typische Laborwerte werden besser vor versehentlichen Ersetzungen geschützt. Unsichere Namen bleiben Vorschläge.
+- **Prüfung:** Keine automatisch aufspringenden Sammeldialoge mehr. Offene Vorschläge lassen sich einzeln, gemeinsam oder nach Kategorie übernehmen; auch einzelne Fundstellen in einer Textauswahl lassen sich bearbeiten.
+- **Zahlen:** Konfigurierbare Grenze für kleine ganze Zahlen; automatische Zahlenerkennung separat abschaltbar. Manuelle Markierungen bleiben möglich.
+- **Datumsverschiebung:** Auch einzelne Monatsnamen werden berücksichtigt. Verschobene Kalenderdaten werden in eckigen Klammern ausgegeben. Verbesserte Rückführung mehrsprachiger Datumsangaben; mehrdeutige oder neu hinzugekommene unmarkierte Angaben bleiben sichtbar zur Kontrolle. Fehlende Angaben in gekürzten KI-Antworten sind nicht automatisch ein Fehler.
+- **KI-Anweisung:** Optionaler englischer Kopierhinweis mit Beispielen passend zu den tatsächlich verwendeten Ersetzungsarten. Standardmäßig deaktiviert. Die Einstellung wird zusätzlich lokal in IndexedDB gespeichert.
+- **Lokales Lernen:** Dauerhaftes Merken unmittelbar bei der Markierung wählen, ohne zusätzlichen Dialog. Die Speicherung von Originalbegriffen wird ausdrücklich kenntlich gemacht; gespeicherte Regeln können gelöscht werden.
+- **Versionsprüfung:** Im About-Dialog auf Wunsch nach stabilen Versionen oder Vorabversionen suchen. Nur ein ausdrücklicher Klick löst eine öffentliche GitHub-Abfrage aus; keine Texte, Ersetzungen oder gelernten Begriffe werden übertragen.
+- **Stabilität:** Zusätzliche automatische Tests für Namen, klinische Werte, Datumsformate, Rückübersetzung, Speicherfehler, Bedienung und Offline-Nutzung.
 
-- **Two-digit years:** dates such as `10.08.25` shift and restore as complete dates, retaining their two-digit format (1950–2049 interpretation window).
-- **Street detection:** avoid matching street suffixes inside longer words.
-- **Name pseudonyms:** preserve Latin or Cyrillic script.
-- **Attached units:** detect numerical values such as `74kg` or `12,48EUR` without masking the unit.
-- **Context markers:** automatically replace single bracketed terms; offer slash-prefixed signatures at the end of a line for review.
-- **Copy action:** the result toolbar remains visible during scrolling and confirms successful copying of pseudonymized text directly beside the button.
+**Prüfstatus:** Der zugrunde liegende Entwicklungsstand hat in beiden Wörterbuchvarianten die Typprüfung, 296 Unit-Tests, den Single-HTML-Build und 62 Browsertests bestanden ([CI](https://github.com/Uli-Z/Anonymat/actions/runs/46965865784)). Die Veröffentlichung des versionierten Builds setzt erneut erfolgreiche Prüfungen beider Wörterbuchvarianten voraus. Alle Testtexte sind synthetisch.
 
-## Install or use
+**Bekannte Einschränkungen:** Keine garantierte Anonymisierung. Automatische Erkennung und Rückführung können unvollständig sein; sämtliche Ergebnisse vor einer Weitergabe prüfen. Dauerhaft gemerkte Originalbegriffe liegen unverschlüsselt im Browserprofil. Lokale Speicherung kann je nach Browser, Datei-URL oder administrativen Vorgaben verloren gehen; vollständige Texte und Zuordnungstabellen werden nicht dauerhaft gespeichert. Die Versionsprüfung benötigt optional Internetzugang. Dies ist eine Alpha, keine stabile Freigabe.
 
-- **Online:** https://uli-z.github.io/Anonymat/
-- **Offline:** Download `anonymat-2.0.1.html` attached to this release and open it in a modern browser.
-- **Previous version:** https://github.com/Uli-Z/Anonymat/releases/tag/v2.0.0
+## English
 
-## Important
+This preview focuses on reliable everyday use, fewer interruptions, and safer restoration of edited or translated texts.
 
-**Anonymat pseudonymizes rather than guarantees anonymization.** Detection and replacements may miss or misclassify sensitive information, and newly calculated dates in AI responses should be verified. Review every output before sharing it. Text processing stays local in the browser; remembered terms require consent.
+- **Detection:** Improved salutations, initials, name boundaries and hyphenated compounds. Better protection against accidental masking of medical abbreviations and common lab values. Uncertain names remain review suggestions.
+- **Review:** No automatic batch-review popups. Accept suggestions individually, together, or by category; edit even a single finding in a selection.
+- **Numbers:** Configurable small-integer threshold and independent automatic number detection; manual markings remain possible.
+- **Dates:** Standalone month names are supported; shifted calendar dates appear in square brackets. Improved multilingual restoration, with ambiguous or new unmarked dates left visible for review. Omissions in shortened AI responses are not treated as errors by themselves.
+- **AI guidance:** Optional English clipboard instructions tailored to the replacement modes actually used, off by default. The preference is additionally stored in local IndexedDB.
+- **Local learning:** Explicitly choose permanent remembering at the point of marking, without a second dialog. Storage of original terms is clearly disclosed, and saved rules can be deleted.
+- **Version check:** Manually check stable releases or prereleases in About. Only an explicit click queries public GitHub release metadata; no text, mappings or remembered terms are transmitted.
+- **Reliability:** Expanded automated regression coverage for names, clinical values, dates, restoration, storage failures, usability and offline operation.
+
+**Verification:** The underlying development commit passed type checks, 296 unit tests, standalone HTML build and 62 browser tests in both dictionary configurations ([CI](https://github.com/Uli-Z/Anonymat/actions/runs/46965865784)). Publishing the versioned build requires fresh successful checks in both configurations. All test documents are synthetic.
+
+**Known limitations:** Pseudonymization is not guaranteed anonymization. Detection and restoration may be incomplete; always review the entire output before external use. Explicitly remembered original terms are stored unencrypted in the browser profile. Browser, file-URL and administrative storage restrictions may cause loss of local preferences. Complete documents and replacement mappings are not persistently stored. The optional update check requires internet access. This remains an alpha preview, not a stable release.
+
+## Download / Herunterladen
+
+Download `anonymat-2.1.0-alpha.6.html` and open it directly in a modern browser. No installation required. A SHA-256 checksum is provided alongside the HTML.
+
+Stable: https://uli-z.github.io/Anonymat/
+Alpha: https://uli-z.github.io/Anonymat/alpha/

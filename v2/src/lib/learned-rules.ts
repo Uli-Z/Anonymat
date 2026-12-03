@@ -20,6 +20,9 @@ export function makeRule(term:string,kind:Kind):LearnedRule|null {
 
 const DB_NAME='anonymat-learned-rules';
 const STORE='rules';
+// Keep schema v1 compatible with the stable release on the same origin.
+const CONSENT_KEY='\u0000anonymat-memory-consent';
+export type MemoryConsent='on'|'off';
 let connection:Promise<IDBDatabase>|null=null;
 function database():Promise<IDBDatabase>{
   if(!connection){
@@ -31,7 +34,15 @@ function database():Promise<IDBDatabase>{
           request.result.createObjectStore(STORE,{keyPath:'key'});
         }
       };
-      request.onsuccess=()=>resolve(request.result);
+      request.onsuccess=()=>{
+        const db=request.result;
+        // A tab or browser may close the database unexpectedly. Reopen on
+        // subsequent operations rather than keeping a stale connection.
+        const invalidate=()=>{connection=null;};
+        db.onversionchange=()=>{db.close();invalidate();};
+        db.onclose=invalidate;
+        resolve(db);
+      };
       request.onerror=()=>reject(request.error ?? new Error('Speicher kann nicht geöffnet werden'));
       request.onblocked=()=>reject(new Error('Speicherzugriff blockiert'));
     }).catch(error=>{connection=null;throw error;});
@@ -50,7 +61,12 @@ async function transact<T>(
     tx.oncomplete=()=>received?resolve(value):reject(new Error('Unvollständige Speicheroperation'));
     tx.onerror=()=>reject(tx.error ?? new Error('Speicheroperation fehlgeschlagen'));
     tx.onabort=()=>reject(tx.error ?? new Error('Speicheroperation abgebrochen'));
-    execute(tx.objectStore(STORE),next=>{value=next;received=true;},reject);
+    try{
+      execute(tx.objectStore(STORE),next=>{value=next;received=true;},reject);
+    }catch(error){
+      try{tx.abort();}catch{/* transaction already inactive */}
+      reject(error);
+    }
   });
 }
 export async function loadLearnedRules():Promise<LearnedRule[]>{
@@ -79,5 +95,38 @@ export async function deleteLearnedRule(key:string):Promise<void>{
   await transact<void>('readwrite',(store,resolve)=>{store.delete(key);resolve();});
 }
 export async function clearLearnedRules():Promise<void>{
-  await transact<void>('readwrite',(store,resolve)=>{store.clear();resolve();});
+  await transact<void>('readwrite',(store,resolve,reject)=>{
+    const request=store.openCursor();
+    request.onsuccess=()=>{
+      const cursor=request.result;
+      if(!cursor){resolve();return;}
+      if(cursor.key!==CONSENT_KEY)cursor.delete();
+      cursor.continue();
+    };
+    request.onerror=()=>reject(request.error);
+  });
+}
+
+/** Authoritative consent is persisted in the same database as the rules.
+ * localStorage is used only to migrate existing v1 installations. A missing
+ * legacy preference is never interpreted as permission to use stored terms.
+ */
+export async function loadMemoryConsent():Promise<MemoryConsent|null>{
+  return transact<MemoryConsent|null>('readonly',(store,resolve,reject)=>{
+    const request=store.get(CONSENT_KEY);
+    request.onsuccess=()=>{
+      const value=request.result?.consent;
+      resolve(value==='on'||value==='off'?value:null);
+    };
+    request.onerror=()=>reject(request.error);
+  });
+}
+export async function saveMemoryConsent(value:MemoryConsent,rules:readonly LearnedRule[]=[]):Promise<void>{
+  await transact<void>('readwrite',(store,resolve)=>{
+    // This reserved record intentionally has no term or kind: older releases
+    // ignore it, and it cannot be used as a learned replacement.
+    store.put({key:CONSENT_KEY,consent:value});
+    if(value==='on')for(const rule of rules)store.put({key:rule.key,term:rule.term,kind:rule.kind,updatedAt:rule.updatedAt});
+    resolve();
+  });
 }

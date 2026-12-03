@@ -1,3 +1,4 @@
+import { isClinicalAbbreviation, isClinicalOrdinaryWord } from './clinical-context';
 import { findTerms } from './term-index';
 import givenNames from '../data/given-names.json';
 import familyNames from '../data/family-names.json';
@@ -41,9 +42,10 @@ const nonPersonWords = new Set(('krankenhaus klinik klinikum arztpraxis praxis p
 // nouns/adjectives. An explicit title wins; dictionary evidence alone does not.
 const ambiguousNames = new Set(('bauer berger bergmann braun fischer fuchs kaiser keller klein koch könig lange schwarz weiß weiss wolf richter schuster schreiber wagner winter sommer rosa mai stern stein buch engel vogel müller morgen').split(/\s+/u));
 const strongPersonalVerb = /^\s+(?:sagte|berichtete|erzählte|erklärte|fragte|antwortete|schrieb|bestätigte|rief|unterschrieb|sprach|meldete)\b/iu;
-const blockedName = (value:string):boolean => nonPersonWords.has(fold(value));
+const blockedName = (value:string):boolean => nonPersonWords.has(fold(value)) || isClinicalAbbreviation(value) || isClinicalOrdinaryWord(value);
 const horizontal = String.raw`[\t \u00a0\u202f]`;
-const nameWord = String.raw`\p{Lu}[\p{L}\p{M}'’-]+`;
+// Apostrophes and hyphens inside names are permitted, not trailing punctuation.
+const nameWord = String.raw`\p{Lu}(?:[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*|['’-][\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*)`;
 const namePart = String.raw`(?:(?:von|van|de|zu|del|da|di)(?:${horizontal}+(?:der|den|dem|la|le))?${horizontal}+)?${nameWord}`;
 
 export const bundledGivenNameCount=givenNames.length;
@@ -53,7 +55,9 @@ export const bundledFamilyNameCount=familyNames.length;
 const title = String.raw`(?:Herr(?:n|en)?|Frau|Fräulein|Familie|Patient(?:in|en)?|Pat\.|Hr\.?|Fr\.?|Dr\.|Prof\.|PD|OA\.?|OÄ\.?)`;
 const separator = String.raw`(?:${horizontal}*:${horizontal}*|${horizontal}+|(?=\p{Lu}))`;
 const academicTitle = String.raw`(?:Dr\.|Prof\.|PD|med\.|dent\.|OA\.?|OÄ\.?)`;
-const salutation = new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}_])(${title}${separator}(?:${academicTitle}${horizontal}*)*)(${namePart})(?:(${horizontal}+)(${namePart}))?`, 'gu');
+const salutation = new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}_])(?=(${title}${separator}(?:${academicTitle}${horizontal}*)*)(${namePart})(?:(${horizontal}+)(${namePart}))?)`, 'gu');
+// Initials must be explicitly anchored to a title.
+const initialSalutation = new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}_])(?=(${title}${separator}(?:${academicTitle}${horizontal}*)*)((?:\p{Lu}\.${horizontal}+){1,3})(${namePart})(?![\p{L}\p{M}]))`, 'gu');
 const labeledName = new RegExp(String.raw`\b(Name|Kontaktperson|Ansprechpartner(?:in)?|Unterschrift von|Patientenname|Vorname|Nachname|Familienname)${horizontal}*[:=]${horizontal}*(${nameWord})(?:(${horizontal}+)(${namePart}))?`, 'gu');
 // Lookahead permits overlapping pairs: "Heute Anna Müller" must still scan Anna Müller.
 const twoNames = new RegExp(String.raw`(?<![\p{L}\p{M}])(?=(${nameWord})(${horizontal}+)(${namePart})(?![\p{L}\p{M}]))`, 'gu');
@@ -113,10 +117,15 @@ export function scanPersonNames(text:string):NameHit[]{
     hits.push({start,text:value,kind,confidence:'certain'});
     for(const form of variants(value))if(form.length>2)learned.add(form);
   };
+  for(const match of text.matchAll(initialSalutation)){
+    const [,prefix,initials,last]=match;
+    if(blockedName(last))continue;
+    add(initials+last,match.index+prefix.length);
+  }
   for(const match of text.matchAll(salutation)){
     const [,prefix,first,space,second]=match;
     if(blockedName(first))continue;
-    const internationalInitial=second && [...first+second].some(c=>/\p{Lu}/u.test(c) && !/[A-ZÄÖÜ]/u.test(c));
+    const internationalInitial=second && !frequentLast.has(fold(first)) && [...first+second].some(c=>/\p{Lu}/u.test(c) && !/[A-ZÄÖÜ]/u.test(c));
     const compoundGiven=first.includes('-') && second && surnames.has(fold(second));
     const secondIsName=second && !blockedName(second) && (
       (firstNames.has(fold(first)) && (!surnames.has(fold(first))||frequentFirst.has(fold(first))))||compoundGiven||internationalInitial
@@ -193,9 +202,16 @@ export function scanPersonNames(text:string):NameHit[]{
     while(coveredIndex<covered.length && covered[coveredIndex].end<=start)coveredIndex++;
     if(coveredIndex<covered.length && covered[coveredIndex].start<end)continue;
     const key=fold(name);
-    if(nonPersonWords.has(key))continue;
+    if(blockedName(name))continue;
     const first=firstNames.has(key),last=surnames.has(key);
-    if(!first&&!last)continue;
+    if(!first&&!last){
+      // A small set of semantically personal German compound suffixes.
+      // Dictionary evidence alone is not enough for automatic replacement.
+      const compound=/^(\p{Lu}[\p{L}\p{M}]{2,})(?:familie|haushalt|ehepaar|-[Ff]amilie|-[Hh]aushalt|-[Ee]hepaar)$/u.exec(name);
+      if(compound&&!blockedName(compound[1])&&(frequentLast.has(fold(compound[1]))||learned.has(compound[1])))
+        hits.push({start,text:compound[1],kind:'LAST_NAME',confidence:'review'});
+      continue;
+    }
     const before=text.slice(Math.max(0,start-70),start);
     const after=text.slice(end,end+70);
     if(articleBefore.test(before))continue;

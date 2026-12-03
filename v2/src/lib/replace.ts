@@ -1,7 +1,10 @@
+import {resolveNumericDateOrder} from './date-locale';
+import {markShiftedDate} from './date-markers';
+import type { RestorationObserver } from './restoration-spans';
 import { parseDate, scanDates, shiftIsoDay, calendarDayDifference, formatLike, WEEKDAYS, SHORT_WEEKDAYS, type NumericDateOrder, type DateReplacement } from './dates';
 import type { Finding, Kind } from './detect';
 import { syntheticReplacement, supportsSynthetic } from './synthetic';
-import { scanPartialDates, parsePartialDate, partialOriginalIso, formatPartialLike, type ShiftedPartial } from './partial-dates';
+import { scanPartialDates, parsePartialDate, partialOriginalIso, formatPartialLike, shiftMonthPeriod, monthPeriodKey, type ShiftedPartial } from './partial-dates';
 import {
   replacementKey, validateCustomToken,
   type ReplacementRule
@@ -11,6 +14,8 @@ export interface MappingEntry {
   token: string;
   original: string;
   kind: Kind;
+  /** Surrogate may legitimately appear adjacent to a hyphen in a compound. */
+  hyphenComponent?:boolean;
 }
 export interface MaskedResult {
   text: string;
@@ -36,6 +41,8 @@ export interface RestoredResult {
 }
 export interface DateMaskOptions {
   dateShiftEnabled?: boolean;
+  /** App exports label shifted dates; low-level callers may omit markers. */
+  markShiftedDates?:boolean;
   offsetDays?: number;
   numericOrder?: NumericDateOrder;
   defaultReplacementMode?: 'token' | 'synthetic';
@@ -81,7 +88,26 @@ export function maskText(
   // Resolve contextual partials by original offsets (e.g. "im März" marks just "März").
   const partialBySpan=new Map(scanPartialDates(source,{numericOrder:dateOptions.numericOrder})
     .map(hit=>[hit.start+':'+hit.end,hit] as const));
-  const completeDates=scanDates(source,{numericOrder:dateOptions.numericOrder}).matches;
+  const fullScan=scanDates(source,{numericOrder:dateOptions.numericOrder});
+  const completeDates=fullScan.matches;
+  const completeBySpan=new Map(completeDates.map(hit=>[hit.start+':'+hit.end,hit] as const));
+  const documentOrder=resolveNumericDateOrder(dateOptions.numericOrder,source);
+  const embeddedTerms=new Set(matches.filter(hit=>/[\p{L}\p{M}\p{N}]/u.test(
+    source.slice(Math.max(0,hit.start-1),hit.start)+source.slice(hit.end,hit.end+1)
+  )).map(hit=>hit.kind+':'+hit.text));
+  // Detect collisions before rendering rounded periods. Two different originals
+  // must never become indistinguishable pseudonyms.
+  const periodBySpan=new Map<string,ShiftedPartial>();
+  const periodOriginalsByShifted=new Map<string,Set<string>>();
+  for(const [span,partial] of partialBySpan){
+    if(!dateOptions.offsetDays)continue;
+    const shifted=shiftMonthPeriod(partial,dateOptions.offsetDays);
+    if(!shifted?.period)continue;
+    periodBySpan.set(span,shifted);
+    const key=monthPeriodKey(shifted.period.shifted);
+    const originals=periodOriginalsByShifted.get(key)??new Set<string>();
+    originals.add(monthPeriodKey(shifted.period.original));periodOriginalsByShifted.set(key,originals);
+  }
   // In "28.02.-02.03.2025" the year of 28 February is inferable from the
   // complete second date. This keeps independent replacements chronologically
   // consistent across leap days and year boundaries.
@@ -99,7 +125,7 @@ export function maskText(
     return length!==null && length>=0 && length<=366 ?firstYear:undefined;
   }
   const warnings: string[] = [];
-  for(const item of scanDates(source,{numericOrder:dateOptions.numericOrder}).issues){
+  for(const item of fullScan.issues){
     warnings.push('Datum "'+item.text+'": '+item.reason+' – bitte manuell prüfen.');
   }
   let pos = 0;
@@ -122,6 +148,7 @@ export function maskText(
 
   function appendReplacement(sourceStart:number,sourceEnd:number,value:string,mode:ReplacementSpan['mode']):void{
     appendUnchanged(sourceStart);
+    if(mode==='shift-date'&&dateOptions.markShiftedDates)value=markShiftedDate(value);
     replacementSpans.push({start:output.length,end:output.length+value.length,text:value,mode});
     output+=value;
     pos=sourceEnd;
@@ -139,7 +166,7 @@ export function maskText(
       (spec?.mode==='shift-date' ||
        (dateOptions.dateShiftEnabled && spec?.mode!== 'token' && spec?.mode!=='custom-token'));
     if(shiftThisDate){
-      const parsed=parseDate(match.text,{numericOrder:dateOptions.numericOrder});
+      const parsed=completeBySpan.get(match.start+':'+match.end)??parseDate(match.text,{numericOrder:documentOrder});
       const offset=dateOptions.offsetDays;
       const validOffset=Number.isSafeInteger(offset) && offset!==0 && Math.abs(offset as number)<=3650;
       const changed=parsed && validOffset ?shiftIsoDay(parsed.iso,offset as number):null;
@@ -151,8 +178,15 @@ export function maskText(
       }
       const partial=!parsed
         ? partialBySpan.get(match.start+':'+match.end)
-          ?? parsePartialDate(match.text,{numericOrder:dateOptions.numericOrder})
+          ?? parsePartialDate(match.text,{numericOrder:documentOrder})
         :null;
+      const shiftedPeriod=partial?periodBySpan.get(match.start+':'+match.end):undefined;
+      if(shiftedPeriod?.period && validOffset && !hasAdjacentWeekday(source,match.start,match.end)
+        && periodOriginalsByShifted.get(monthPeriodKey(shiftedPeriod.period.shifted))?.size===1){
+        appendReplacement(match.start,match.end,shiftedPeriod.shifted,'shift-date');
+        partialDates.push(shiftedPeriod);
+        continue;
+      }
       const originalIso=partial?partialOriginalIso(partial,yearOfConnectedShortDate(partial)):null;
       const weekdayNear=!!partial && hasAdjacentWeekday(source,match.start,match.end);
       const shiftedIso=originalIso && validOffset && !weekdayNear
@@ -165,17 +199,22 @@ export function maskText(
       }
       if(weekdayNear){
         warnings.push('Unvollständiges Datum "'+match.text+'" mit Wochentag wird nicht verschoben; bitte als Token prüfen.');
-      }else if(partial && ['month-year','month-only','year-only','day-only'].includes(partial.precision)){
+      }else if(partial && ['month-year','month-only'].includes(partial.precision)){
+        warnings.push('Monatsangabe "'+match.text+'" konnte nicht eindeutig pseudonymisiert werden; stattdessen als Token ersetzt.');
+      }else if(partial && ['year-only','day-only'].includes(partial.precision)){
         warnings.push('"' + match.text + '" enthält keinen bestimmten Kalendertag und wird als Token ersetzt.');
       }else{
         warnings.push('Datum "'+match.text+'" konnte nicht sicher verschoben werden; stattdessen als Token ersetzt.');
       }
     }
     const key=match.kind+':'+match.text; // exact spelling for a lossless restore
+    const adjacent=source.slice(Math.max(0,match.start-1),match.start)+source.slice(match.end,match.end+1);
+    const hyphenComponent=adjacent.includes('-');
+    const embedded=embeddedTerms.has(key);
     let token=existing.get(key);
     if(!token){
       const wantsSynthetic=spec?.mode==='synthetic' || (!spec && dateOptions.defaultReplacementMode==='synthetic');
-      if(wantsSynthetic && supportsSynthetic(match.kind)){
+      if(wantsSynthetic && supportsSynthetic(match.kind) && !embedded){
         const proposed=syntheticReplacement(match.kind,match.text,dateOptions.syntheticSeed??0,source,syntheticAssignments);
         // A single source word may be classified as PERSON at one place and
         // LAST_NAME at another. Sharing its pseudonym is intentional.
@@ -201,7 +240,11 @@ export function maskText(
       }
       existing.set(key,token);
       used.set(token,key);
-      mapping.push({token,original:match.text,kind:match.kind});
+      mapping.push({token,original:match.text,kind:match.kind,...(hyphenComponent&&!token.startsWith('[')?{hyphenComponent:true}:{})});
+    }
+    if(hyphenComponent&&!token.startsWith('[')){
+      const entry=mapping.find(item=>item.token===token);
+      if(entry)entry.hyphenComponent=true;
     }
     appendReplacement(match.start,match.end,token,token.startsWith('[')?'token':'synthetic');
   }
@@ -212,23 +255,31 @@ export function maskText(
 function escapeRegex(value:string):string{
   return value.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g,'\\$&');
 }
-export function restoreText(input:string,mapping:readonly MappingEntry[]):RestoredResult{
+export function restoreText(input:string,mapping:readonly MappingEntry[],observe?:RestorationObserver):RestoredResult{
   const lookup=new Map(mapping.map(entry=>[entry.token,entry.original]));
   const seen=new Set<string>();
   const unknown:string[]=[];
   // Match all surrogates in one pass, longest first. Never rewrite text that
   // has already been restored, and avoid matching a name inside a longer word.
+  const hyphenSurrogates=new Set(mapping.filter(entry=>entry.hyphenComponent).map(entry=>entry.token));
   const alternatives=[...lookup.keys()].sort((a,b)=>b.length-a.length).map(value=>
     value.startsWith('[')?escapeRegex(value):
-      '(?<![\\p{L}\\p{N}\\p{M}-])'+escapeRegex(value)+'(?![\\p{L}\\p{N}\\p{M}-])'
+      (hyphenSurrogates.has(value)?'(?<![\\p{L}\\p{N}\\p{M}])':'(?<![\\p{L}\\p{N}\\p{M}-])')+escapeRegex(value)+
+      (hyphenSurrogates.has(value)?'(?![\\p{L}\\p{N}\\p{M}])':'(?![\\p{L}\\p{N}\\p{M}-])')
   );
   const pattern=new RegExp([...alternatives,'\\[[A-Z][A-Z0-9_]{2,63}\\]'].join('|'),'gu');
-  const text=input.replace(pattern,value=>{
+  let delta=0;
+  const text=input.replace(pattern,(value:string,start:number)=>{
+    const outputStart=start+delta;
     if(lookup.has(value)){
       seen.add(value);
-      return lookup.get(value)!;
+      const original=lookup.get(value)!;
+      observe?.({start,end:start+value.length,outputStart,outputEnd:outputStart+original.length,restored:true});
+      delta+=original.length-value.length;
+      return original;
     }
     if(!unknown.includes(value))unknown.push(value);
+    observe?.({start,end:start+value.length,outputStart,outputEnd:outputStart+value.length,restored:false});
     return value;
   });
   return {

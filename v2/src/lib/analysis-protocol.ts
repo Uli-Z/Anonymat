@@ -1,3 +1,4 @@
+import type {NumericDateOrder} from './date-locale';
 import type { Finding } from './detect';
 import type { ReviewedDocument } from './session';
 import type { MaskedResult, DateMaskOptions } from './replace';
@@ -12,15 +13,23 @@ export interface AnalysisRequest {
   learned?:LearnedRule[];
   ignoredPlaces:Finding[];
   ignoredTerms:string[];
-  numericOrder:'auto'|'DMY'|'MDY';
+  numericOrder:NumericDateOrder;
   cityLexiconEnabled:boolean;
   /** Optional automatic detection categories; manual marks remain explicit. */
   enabledKinds?:DetectionSettings;
   rules:Record<string,ReplacementRule>;
   dateOptions:DateMaskOptions;
 }
+import type { RestorationSpan } from './restoration-spans';
+export interface RestoreScreenRequest {
+  type:'screen-restoration';id:number;text:string;
+  restored:RestorationSpan[];issues:RestorationSpan[];
+  numericOrder:NumericDateOrder;enabledKinds:DetectionSettings;learned?:LearnedRule[];
+}
+export type WorkerRequest=AnalysisRequest|RestoreScreenRequest;
 export type AnalysisMessage =
   | {type:'ready';counts:{cities:number;cityHomonyms:number;first:number;last:number;streets:number}}
   | {type:'stage';id:number;stage:'detect'|'replace';completed:number}
   | {type:'result';id:number;reviewed:ReviewedDocument;prepared:MaskedResult;elapsedMs:number}
+  | {type:'screen-result';id:number;spans:RestorationSpan[]}
   | {type:'error';id:number;message:string};
