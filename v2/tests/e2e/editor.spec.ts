@@ -50,6 +50,23 @@ test('automatic highlights open an inline context menu and can be ignored', asyn
   await expect(page.locator('.cm-anonymat-active')).toHaveCount(2);
 });
 
+test('marker style shows the actual brackets and changes the preview', async ({ page }) => {
+  await page.locator('.cm-content').fill('[] anna@example.org');
+  await reveal(page);
+
+  const markerStyle = page.getByRole('combobox', { name: 'Markierungsart' });
+  await expect(markerStyle).toHaveValue('doubleCurly');
+  await expect(markerStyle.getByRole('option')).toHaveCount(7);
+  await expect(markerStyle.getByRole('option', { name: /Automatisch/ })).toHaveCount(0);
+  await expect(page.locator('.placeholder-token')).toHaveText(/\{\{.+\}\}/);
+
+  await markerStyle.selectOption('square');
+  await expect(page.locator('.placeholder-token')).toHaveText(/^\[[^\[\]]+\]$/);
+  await expect(page.getByText('Diese Markierungsart kommt bereits im Original vor.', { exact: false })).toBeVisible();
+  await markerStyle.selectOption('curly');
+  await expect(page.locator('.placeholder-token')).toHaveText(/^\{[^{}]+\}$/);
+});
+
 test('manual highlights persist after editing elsewhere and can be removed', async ({ page }) => {
   const editor = page.locator('.cm-content');
   await editor.fill('Bitte FREIGABE');
@@ -275,6 +292,7 @@ test('help opens a concise FAQ without repeating privacy badges', async ({page})
 test('abbreviated interval has two separately editable date highlights and roundtrips',async({page})=>{
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   const settings=page.locator('dialog.settings-dialog');
+  await settings.getByRole('checkbox',{name:/Kalenderdaten verschieben/}).check();
   await settings.locator('#date-shift-mode').selectOption('manual');
   await settings.locator('#date-offset').fill('30');
   await settings.getByRole('button',{name:'Schließen',exact:true}).click();
@@ -299,9 +317,35 @@ test('abbreviated interval has two separately editable date highlights and round
   await expect(page.locator('.preview')).toContainText('[DATE_001]-[09.02.2025]');
 });
 
+test('batch placeholders override an explicit date shift without changing unselected dates', async ({ page }) => {
+  const editor = page.locator('.cm-content');
+  await editor.fill('10.12.2024, anna@example.org, 11.12.2024.');
+  for (const date of ['10.12.2024','11.12.2024']) {
+    await page.locator('.cm-anonymat-active').filter({ hasText: date }).click();
+    await page.locator('#hit-replacement-mode').selectOption('shift-date');
+  }
+  await reveal(page);
+  await expect(page.locator('.preview .shifted-date-mark')).toHaveCount(2);
+  await backToSource(page);
+
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  const menu = page.getByRole('dialog', { name: 'Textauswahl pseudonymisieren' });
+  await menu.getByRole('checkbox', { name: 'Fundstelle auswählen: 11.12.2024' }).uncheck();
+  const mode = menu.getByRole('combobox', { name: 'Ersetzung für Textauswahl' });
+  await mode.press('ArrowDown');
+  await expect(mode).toHaveValue('token');
+  await menu.getByRole('button', { name: 'Als Platzhalter ersetzen (2)' }).press('Enter');
+
+  await reveal(page);
+  await expect(page.locator('.preview')).toContainText('[DATE_001], [EMAIL_001]');
+  await expect(page.locator('.preview .shifted-date-mark')).toHaveCount(1);
+});
+
 test('shifted dates and generated names are both marked as replacements',async({page})=>{
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   await page.locator('#replacement-default').selectOption('synthetic');
+  await page.getByRole('checkbox',{name:/Kalenderdaten verschieben/}).check();
   await page.getByRole('button',{name:'Schließen',exact:true}).click();
   await page.locator('.cm-content').fill('Frau Müller kommt am 11.11.2026.');
   await reveal(page);

@@ -48,7 +48,7 @@
   let ignoredPlaces = $state<Finding[]>([]);
   let ignoredTerms = $state<string[]>([]);
   let replacementRules = $state<Record<string, ReplacementRule>>({});
-  let dateShiftEnabled = $state(true);
+  let dateShiftEnabled = $state(false);
   // The default is a preference; per-term choices stay with the current document.
   let replacementDefault = $state<'token'|'synthetic'>('token');
   function newSyntheticSeed():number{
@@ -188,6 +188,15 @@
   let replySnapshot=$state.raw<ExportSnapshot|null>(null);
   let markerChoice=$state<MarkerChoice>('auto');
   let markerStyle=$derived(chooseMarker(source,markerChoice));
+  const markerLabels:Record<MarkerStyle,string>={
+    square:'Eckige Klammern',
+    doubleSquare:'Doppelte eckige Klammern',
+    curly:'Geschweifte Klammern',
+    doubleCurly:'Doppelte geschweifte Klammern',
+    unicode:'Mathematische Klammern',
+    angle:'Spitze Klammern',
+    none:'Ohne Klammern'
+  };
   let editingReplacement = $state<string | null>(null);
   let replacementDraft = $state('');
   let replacementError = $state('');
@@ -405,8 +414,8 @@
     try{localStorage.setItem('anonymat-detection-v1',JSON.stringify(enabledKinds));}catch{/* Session only */}
     menu=null;
   }
-  function recordLearning(term:string,kind:Kind):void{
-    if(!rememberSelection||!memoryStartupReady)return;
+  function recordLearning(term:string,kind:Kind,remember=rememberSelection):void{
+    if(!remember||!memoryStartupReady)return;
     const rule=makeRule(term,kind);
     if(!rule)return;
     if(consentState==='on'&&!learningBusy){
@@ -416,7 +425,7 @@
       }).catch(()=>{chooseRememberSelection(false);memoryFailure();});
     }else{
       pendingLearning=mergeRemembered(pendingLearning,[rule]);
-      // The visible checkbox and subsequent mark are the explicit opt-in.
+      // A checked option or the direct save action supplies consent.
       // No modal, no automatic learning from unconfirmed findings.
       if(!learningBusy)void enableMemory(true);
     }
@@ -748,12 +757,12 @@
     }
     if (menu) {
       const anchor = markedEditor?.hitAnchor(menu.id);
-      menu = anchor ? {id:menu.id, ...popoverPosition(anchor, 300, 285)} : null;
+      menu = anchor ? {id:menu.id, ...popoverPosition(anchor, 320, 420)} : null;
     }
   }
 
   /** A single click converts the actual current editor selection into a learned rule. */
-  function setManualMark(start: number, end: number, kind: Kind): void {
+  function setManualMark(start: number, end: number, kind: Kind, remember=rememberSelection): void {
     while (start < end && /\s/.test(source[start])) start++;
     while (end > start && /\s/.test(source[end - 1])) end--;
     if (start === end) {
@@ -767,7 +776,7 @@
       kind, text: source.slice(start, end), start, end
     };
     manual = [...manual.filter(hit => !spansOverlap(hit, added)), added];
-    recordLearning(added.text,kind);
+    recordLearning(added.text,kind,remember);
     ignoredPlaces = ignoredPlaces.filter(hit => !spansOverlap(hit, added));
     ignoredTerms = ignoredTerms.filter(term => !sameTerm(term, added.text));
     menu = null;
@@ -857,7 +866,7 @@
   }
 
   function changeKind(hit: Finding, kind: Kind): void {
-    setManualMark(hit.start, hit.end, kind);
+    setManualMark(hit.start, hit.end, kind, !isActive(hit) && rememberSelection);
   }
 
   function removeManualRule(hit: Finding): void {
@@ -874,7 +883,7 @@
       return;
     }
     manual = [...manual.filter(item => !spansOverlap(item, hit)), ...parts];
-    for(const part of parts)recordLearning(part.text,part.kind);
+    if(!isActive(hit))for(const part of parts)recordLearning(part.text,part.kind);
     ignoredPlaces = ignoredPlaces.filter(item => !spansOverlap(item, hit));
     menu = null;
     notice = t("Vorname und Nachname getrennt. Beide Regeln gelten auch für weitere Vorkommen.");
@@ -976,7 +985,7 @@
 
   function onHit(id: string, rect: DOMRect): void {
     quickAction = null;
-    menu = { id, ...popoverPosition(rect, 300, 285) };
+    menu = { id, ...popoverPosition(rect, 320, 420) };
   }
 
   function closeMenuOutside(event: MouseEvent): void {
@@ -1003,7 +1012,7 @@
     selectionReplacementMode = 'default';
     bulkDeselectedIds = [];
     syntheticSeed = newSyntheticSeed();
-    dateShiftEnabled = true;
+    dateShiftEnabled = false;
     dateOffsetMode = 'random';
     analysisError = '';
     dateOffset = randomDateOffset();
@@ -1092,7 +1101,12 @@
   <meta name="description" content={t('Anonymat 2.0 – Texte lokal pseudonymisieren und wiederherstellen. Offline und ohne Datenübertragung.')} />
 </svelte:head>
 
-<svelte:window onclick={closeMenuOutside} onkeydown={(event) => { if (event.key === 'Escape') menu = null; quickAction = null; }} />
+<svelte:window onclick={closeMenuOutside} onkeydown={event=>{
+  if(event.key==='Escape'){
+    menu=null;
+    quickAction=null;
+  }
+}} />
 
 <div class="app-shell">
   <dialog class="first-run-dialog" bind:this={firstRunDialog} aria-labelledby="first-run-title" aria-describedby="first-run-summary" oncancel={event=>event.preventDefault()}>
@@ -1262,19 +1276,19 @@
             {/if}
           </div>
         </div>
-        <div class="marker-copy-controls" style="display:flex;flex-wrap:wrap;gap:.45rem;align-items:end;justify-content:flex-end">
-          <label style="display:grid;gap:.15rem;font-size:.8rem">
+        <div class="marker-copy-controls">
+          <label class="marker-style-control">
             {t("Markierungsart")}
-            <select aria-label={t("Markierungsart")} bind:value={markerChoice} onchange={clearMaskedCopyFeedback} disabled={!resultVisible||isAnalyzing}>
-              <option value="auto">{t("Automatisch")} ({MARKER_PAIRS[markerStyle].join(" … ")||t("Ohne Klammern")})</option>
+            <select class="menu-input" value={markerStyle} disabled={!resultVisible||isAnalyzing}
+              onchange={event=>{markerChoice=event.currentTarget.value as MarkerStyle;clearMaskedCopyFeedback();}}>
               {#each Object.entries(MARKER_PAIRS) as [style,pair]}
-                <option value={style}>{style==="none"?t("Ohne Klammern"):pair.join(" … ")}</option>
+                <option value={style}>{t(markerLabels[style as MarkerStyle])}{pair[0] ? ' ('+pair.join('…')+')' : ''}</option>
               {/each}
             </select>
           </label>
-        <button class="primary-button output-copy-button" class:copy-success={maskedCopyFeedback==='success'} type="button" aria-label={t("Text kopieren")} onclick={copyMasked} disabled={!resultVisible || !source.trim() || isAnalyzing || !!analysisError}>
-          <span aria-hidden="true">{maskedCopyFeedback==='success'?'✓':'⧉'}</span> {maskedCopyFeedback==='success'?t("Kopiert!"):t("Text kopieren")}
-        </button>
+          <button class="primary-button output-copy-button" class:copy-success={maskedCopyFeedback==='success'} type="button" aria-label={t("Text kopieren")} onclick={copyMasked} disabled={!resultVisible || !source.trim() || isAnalyzing || !!analysisError}>
+            <span aria-hidden="true">{maskedCopyFeedback==='success'?'✓':'⧉'}</span> {maskedCopyFeedback==='success'?t("Kopiert!"):t("Text kopieren")}
+          </button>
         </div>
       </div>
       <div class="preview" aria-live="polite">
@@ -1305,7 +1319,7 @@
       {#if resultVisible && markerStyle==="none"}
         <p class="inline-warning">{t("Ohne Klammern sind neue verschobene Daten nicht eindeutig erkennbar. Unbekannte Angaben bleiben zur Prüfung stehen.")}</p>
       {:else if resultVisible && markerCollides(source,markerStyle)}
-        <p class="inline-warning">{t("Diese Markierungsart kommt bereits im Original vor. Automatische Auswahl wird empfohlen.")}</p>
+        <p class="inline-warning">{t("Diese Markierungsart kommt bereits im Original vor. Wähle möglichst Klammern, die dort nicht vorkommen.")}</p>
       {/if}
       {#if resultVisible && pending.length}
         <div class="proposal-review-banner" role="status">
@@ -1716,8 +1730,14 @@
         <h3 id="settings-dates">{t("Datumsangaben")}</h3>
         <label class="settings-toggle">
           <input type="checkbox" bind:checked={dateShiftEnabled}/>
-          <span><strong>{t("Kalenderdaten verschieben")}</strong><small>{t("Standardmäßig aktiv. Vollständige Datumsangaben erhalten denselben Tagesversatz, sodass Zeitabstände erhalten bleiben.")}</small></span>
+          <span><strong>{t("Kalenderdaten verschieben")}</strong><small>{t("Standardmäßig werden erkannte Datumsangaben durch Platzhalter wie [DATE_001] ersetzt.")}</small></span>
         </label>
+        <details class="settings-details">
+          <summary>{t("Wie funktioniert die Datumsverschiebung?")}</summary>
+          <p>{t("Vollständige Kalenderdaten werden im selben Text um dieselbe Zahl von Tagen vor- oder zurückverschoben. Dadurch bleibt der Abstand zwischen ihnen erhalten. Bei einer Verschiebung um 14 Tage wird zum Beispiel aus dem 1. März der 15. März und aus dem 8. März der 22. März.")}</p>
+          <p>{t("Du kannst die Verschiebung für alle Datumsangaben im aktuellen Text einschalten oder im Menü eines einzelnen Treffers wählen. Unvollständige Angaben, die sich nicht eindeutig verschieben lassen, werden durch Platzhalter ersetzt.")}</p>
+          <p>{t("Die verschobenen Daten können weiterhin Rückschlüsse ermöglichen, wenn ein Originaldatum bekannt ist. Verwende Platzhalter, wenn die Zeitabstände nicht benötigt werden.")}</p>
+        </details>
         {#if dateShiftEnabled || hasDateOverride}
           <div class="settings-field">
             <label for="date-shift-mode">{t("Verschiebung")}</label>
@@ -1753,7 +1773,6 @@
           </select>
           <p>{t("Andere und nicht eindeutig englische Texte verwenden Tag/Monat/Jahr. Bekannte verschobene Daten und eindeutige Kalendertage haben Vorrang. Die Einstellung gilt für Original und KI-Antwort.")}</p>
         </div>
-        <p class="settings-note">{t("Verschobene Daten sind pseudonymisiert, nicht vollständig anonymisiert. Bitte auf indirekte Identifizierbarkeit prüfen.")}</p>
       </section>
 
       <section class="settings-section" aria-labelledby="settings-detection">
@@ -1870,7 +1889,7 @@
         </label>
         <label class="remember-selection"><input type="checkbox" aria-label={t("Dauerhaft merken")} checked={rememberSelection} disabled={!memoryStartupReady} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}<small class="remember-explanation">{t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")}</small></span></label>
         <div class="selection-bulk-actions">
-          <button type="button" class="selection-bulk-confirm" disabled={!bulkChosenHits.length} onclick={()=>applyBulkSelection('mask')}>{t("Ausgewählte pseudonymisieren")} ({bulkChosenHits.length})</button>
+          <button type="button" class="selection-bulk-confirm" disabled={!bulkChosenHits.length} onclick={()=>applyBulkSelection('mask')}>{t(selectionReplacementMode==='token'?"Als Platzhalter ersetzen":"Ausgewählte pseudonymisieren")} ({bulkChosenHits.length})</button>
           <button type="button" class="selection-bulk-ignore" disabled={!bulkChosenHits.length} onclick={()=>applyBulkSelection('exclude')}>{t("Ausgewählte nicht ersetzen")}</button>
         </div>
       {/if}
@@ -1907,70 +1926,94 @@
   {/if}
 
   {#if menu && selectedHit}
+    {@const activeHit = isActive(selectedHit)}
+    {@const categoryCount = pendingGroups.filter(group=>group.kind===selectedHit?.kind).length}
     <button class="hit-sheet-backdrop" type="button" aria-label={t("Bearbeitungsmenü schließen")} onclick={() => menu=null}></button>
-    <div class="hit-popover" role="dialog" aria-label={t("Markierung bearbeiten")} style={'left:' + menu.x + 'px;top:' + menu.y + 'px'}>
+    <div class="hit-popover" role="dialog" aria-label={t("Markierung bearbeiten")} style:left={menu.x+'px'} style:--hit-top={menu.y+'px'}>
       <div class="hit-popover-heading">
         <span class="hit-popover-title">{selectedHit.text}</span>
         <button type="button" class="hit-close" aria-label={t("Schließen")} onclick={() => menu = null}>×</button>
       </div>
-      <label class="hit-type-label" for="hit-kind">{t("Platzhalter-Typ")}</label>
-      <select id="hit-kind" class="hit-type-select" value={selectedHit.kind}
-        onchange={event => changeKind(selectedHit!, event.currentTarget.value as Kind)}>
-        {#each kinds as kind}
-          <option value={kind}>{t(KIND_LABELS[kind])}</option>
-        {/each}
-      </select>
-      <div class="hit-actions">
-        <label class="remember-selection"><input type="checkbox" aria-label={t("Dauerhaft merken")} checked={rememberSelection} disabled={!memoryStartupReady} onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/><span>{t("Dauerhaft merken")}<small class="remember-explanation">{t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")}</small></span></label>
-        {#if isActive(selectedHit) && !selectedLearnedRule}
-          <button type="button" disabled={!memoryStartupReady} title={t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")} onclick={()=>{chooseRememberSelection(true);recordLearning(selectedHit!.text,selectedHit!.kind);menu=null;}}>{t("Diesen Begriff dauerhaft speichern")}</button>
+      <p class="hit-status" class:hit-status-active={activeHit} class:hit-status-review={!activeHit}>
+        {t(activeHit?'Wird pseudonymisiert':'Vorschlag – noch nicht pseudonymisiert')}
+      </p>
+      <div class="hit-section">
+        <label class="hit-field">
+          {t("Platzhalter-Typ")}
+          <select id="hit-kind" class="menu-input" value={selectedHit.kind}
+            onchange={event => changeKind(selectedHit!, event.currentTarget.value as Kind)}>
+            {#each kinds as kind}
+              <option value={kind}>{t(KIND_LABELS[kind])}</option>
+            {/each}
+          </select>
+        </label>
+        {#if activeHit}
+          <label class="hit-field">
+            {t("Ersetzen durch")}
+            <select id="hit-replacement-mode" class="menu-input" value={ruleMode(selectedHit.kind,selectedHit.text)}
+              onchange={event=>setRuleMode(selectedHit!.kind,selectedHit!.text,event.currentTarget.value as RuleChoice)}>
+              <option value="default">{t('Standard')} ({defaultModeLabel(selectedHit.kind)})</option>
+              <option value="token">{t("Platzhalter")}</option>
+              {#if supportsSynthetic(selectedHit.kind)}<option value="synthetic">{t("Pseudonym")}</option>{/if}
+              {#if selectedHit.kind==='DATE'}<option value="shift-date">{t("Datum verschieben")}</option>{/if}
+              {#if ruleMode(selectedHit.kind,selectedHit.text)==='custom-token'}<option value="custom-token">{t("Eigener Platzhalter")}</option>{/if}
+            </select>
+          </label>
         {/if}
-        {#if !isActive(selectedHit)}
-          <p class="hit-status hit-status-review">{t("Vorschlag – noch nicht pseudonymisiert")}</p>
-          <button type="button" onclick={() => restoreOne(selectedHit!)}>{t("Vorschlag übernehmen")}</button>
+      </div>
+      <div class="hit-section hit-actions">
+        {#if activeHit}
+          <button type="button" onclick={() => suppressOne(selectedHit!)}>{t("Nur diese Stelle nicht ersetzen")}</button>
+          <button type="button" onclick={() => ignoreEverywhere(selectedHit!)}>{t("Begriff im ganzen Text nicht ersetzen")}</button>
+        {:else}
+          <label class="remember-selection">
+            <input type="checkbox" aria-label={t("Dauerhaft merken")} checked={rememberSelection} disabled={!memoryStartupReady}
+              onchange={event=>chooseRememberSelection(event.currentTarget.checked)}/>
+            <span>{t("Dauerhaft merken")}<small class="remember-explanation">{t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")}</small></span>
+          </label>
+          <button type="button" class="hit-primary-action" onclick={() => restoreOne(selectedHit!)}>{t("Vorschlag übernehmen")}</button>
+          <button type="button" onclick={() => ignoreEverywhere(selectedHit!)}>{t("Vorschlag verwerfen")}</button>
           {#if pendingGroups.length>1}
             <button type="button" onclick={()=>acceptAllSuggestions()}>{t("Alle offenen Vorschläge übernehmen")} ({pendingGroups.length})</button>
           {/if}
-          {#if pendingGroups.filter(group=>group.kind===selectedHit?.kind).length>1}
-            <button type="button" onclick={()=>acceptAllSuggestions(selectedHit!.kind)}>{t("Alle Vorschläge dieser Kategorie übernehmen")} ({pendingGroups.filter(group=>group.kind===selectedHit?.kind).length})</button>
+          {#if categoryCount>1}
+            <button type="button" onclick={()=>acceptAllSuggestions(selectedHit!.kind)}>{t("Alle Vorschläge dieser Kategorie übernehmen")} ({categoryCount})</button>
           {/if}
-          <button type="button" onclick={() => ignoreEverywhere(selectedHit!)}>{t("Vorschlag verwerfen")}</button>
-        {:else}
-          <p class="hit-status hit-status-active">{t("Wird pseudonymisiert")}</p>
-          <label class="hit-type-label" for="hit-replacement-mode">{t("Ersetzen durch")}</label>
-          <select id="hit-replacement-mode" class="hit-type-select" value={ruleMode(selectedHit.kind,selectedHit.text)}
-            onchange={event=>setRuleMode(selectedHit!.kind,selectedHit!.text,event.currentTarget.value as RuleChoice)}>
-            <option value="default">{t('Standard')} ({defaultModeLabel(selectedHit.kind)})</option>
-            <option value="token">{t("Platzhalter")}</option>
-            {#if supportsSynthetic(selectedHit.kind)}<option value="synthetic">{t("Pseudonym")}</option>{/if}
-            {#if selectedHit.kind==='DATE'}<option value="shift-date">{t("Datum verschieben")}</option>{/if}
-            {#if ruleMode(selectedHit.kind,selectedHit.text)==='custom-token'}<option value="custom-token">{t("Eigener Platzhalter")}</option>{/if}
-          </select>
-          <button type="button" onclick={() => suppressOne(selectedHit!)}>{t("Nur diese Stelle nicht ersetzen")}</button>
-          {#if selectedHit.kind==='NUMBER'}
-            <label class="selection-mode-control">
-              {t("Ganze Zahlen bis einschließlich (Betrag) beibehalten")}
-              <input type="number" min="9" max="999999" step="1" value={enabledKinds.smallIntegerLimit??9}
-                onchange={event=>changeSmallIntegerLimit(event.currentTarget.valueAsNumber)}/>
-            </label>
-            <button type="button" onclick={()=>{changeDetectionKind('NUMBER',false);menu=null;}}>{t("Automatische Zahlenerkennung ausschalten")}</button>
-          {/if}
-          <button type="button" onclick={() => ignoreEverywhere(selectedHit!)}>{t("Begriff im ganzen Text nicht ersetzen")}</button>
         {/if}
         {#if splitFullName(selectedHit)}
-          <button type="button" onclick={() => splitName(selectedHit!)}>↳ {t('In Vorname und Nachname aufteilen')}</button>
-        {/if}
-        {#if selectedLearnedRule}
-          <button type="button" class="forget-learned-button"
-            title={t("Dauerhaft gespeicherte Regel löschen. Das Ignorieren einzelner Stellen bleibt davon unabhängig.")}
-            onclick={() => {if(selectedLearnedRule)void forgetLearned(selectedLearnedRule.key);}}>
-            {t("Aus Gedächtnis löschen")}
-          </button>
+          <button type="button" onclick={() => splitName(selectedHit!)}>{t('In Vorname und Nachname aufteilen')}</button>
         {/if}
         {#if manual.some(anchor => anchor.id === selectedHit?.id)}
-          <button type="button" onclick={() => removeManualRule(selectedHit!)}>− {t('Manuelle Erkennungsregel entfernen')}</button>
+          <button type="button" onclick={() => removeManualRule(selectedHit!)}>{t('Manuelle Erkennungsregel entfernen')}</button>
         {/if}
       </div>
+      {#if activeHit || selectedLearnedRule}
+        <div class="hit-section hit-actions">
+          {#if selectedLearnedRule}
+            <button type="button" class="hit-delete-action"
+              title={t("Dauerhaft gespeicherte Regel löschen. Das Ignorieren einzelner Stellen bleibt davon unabhängig.")}
+              onclick={() => {if(selectedLearnedRule)void forgetLearned(selectedLearnedRule.key);}}>
+              {t("Aus Gedächtnis löschen")}
+            </button>
+          {:else}
+            <button type="button" disabled={!memoryStartupReady}
+              title={t("Originalbegriff im Browserprofil speichern; auch für spätere Texte. Aktiviert ggf. frühere Regeln.")}
+              onclick={()=>{recordLearning(selectedHit!.text,selectedHit!.kind,true);menu=null;}}>
+              {t("Diesen Begriff dauerhaft speichern")}
+            </button>
+          {/if}
+        </div>
+      {/if}
+      {#if activeHit && selectedHit.kind==='NUMBER'}
+        <div class="hit-section hit-actions">
+          <label class="hit-field">
+            {t("Ganze Zahlen bis einschließlich (Betrag) beibehalten")}
+            <input class="menu-input" type="number" min="9" max="999999" step="1" value={enabledKinds.smallIntegerLimit??9}
+              onchange={event=>changeSmallIntegerLimit(event.currentTarget.valueAsNumber)}/>
+          </label>
+          <button type="button" onclick={()=>{changeDetectionKind('NUMBER',false);menu=null;}}>{t("Automatische Zahlenerkennung ausschalten")}</button>
+        </div>
+      {/if}
     </div>
   {/if}
 </div>

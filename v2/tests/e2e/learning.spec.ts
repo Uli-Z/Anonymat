@@ -169,6 +169,22 @@ test('touching an orange mark opens a bottom sheet with both decisions',async({b
 });
 
 
+test('an active hit can be stored without opting subsequent selections into memory', async ({ page }) => {
+  const editor = page.locator('.cm-content');
+  await editor.fill('Frau Anna Müller.');
+  const mark = page.locator('.cm-anonymat-active');
+  await expect(mark).toHaveText('Anna Müller');
+  await mark.click();
+
+  const menu = page.getByRole('dialog', { name: 'Markierung bearbeiten' });
+  await expect(menu.getByRole('checkbox', { name: 'Dauerhaft merken' })).toHaveCount(0);
+  const save = menu.getByRole('button', { name: 'Diesen Begriff dauerhaft speichern' });
+  await expect(save).toHaveCount(1);
+  await save.click();
+  await expectStored(page, 'Anna Müller');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('anonymat-remember-selection-v1'))).not.toBe('yes');
+});
+
 test('a learned hit offers permanent deletion while its current-text exclusion remains separate',async({page})=>{
   await page.locator('.cm-content').fill('Bitte Zorbel');
   await markLastWord(page,'Zorbel');
