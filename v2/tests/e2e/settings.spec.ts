@@ -142,7 +142,7 @@ test('AI instructions are off by default, configurable only in settings and pers
   await page.reload();
   const settings=page.locator('dialog.settings-dialog');
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
-  const toggle=settings.getByRole('checkbox',{name:/Englische KI-Anweisung beim Kopieren voranstellen/});
+  const toggle=settings.getByRole('checkbox',{name:/KI-Hinweise beim Kopieren hinzufügen/});
   await expect(toggle).not.toBeChecked();
   await toggle.check();
   await expect(toggle).toBeChecked();
@@ -194,7 +194,7 @@ test('AI clipboard prefix contains examples only for actual shifted dates',async
   await page.reload();
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   const settings=page.locator('dialog.settings-dialog');
-  await settings.getByRole('checkbox',{name:/Englische KI-Anweisung beim Kopieren voranstellen/}).check();
+  await settings.getByRole('checkbox',{name:/KI-Hinweise beim Kopieren hinzufügen/}).check();
   await settings.locator('#date-shift-mode').selectOption('manual');
   await settings.locator('#date-offset').fill('42');
   await settings.getByRole('button',{name:'Schließen',exact:true}).click();
@@ -250,7 +250,7 @@ test('AI hint works for the current page even if saving that preference is block
   await page.reload();
   await page.getByRole('button',{name:'Einstellungen öffnen'}).click();
   const settings=page.locator('dialog.settings-dialog');
-  const toggle=settings.getByRole('checkbox',{name:/Englische KI-Anweisung beim Kopieren voranstellen/});
+  const toggle=settings.getByRole('checkbox',{name:/KI-Hinweise beim Kopieren hinzufügen/});
   await toggle.check();
   await expect(toggle).toBeChecked();
   await expect(settings).toContainText('Diese Einstellung konnte nicht zuverlässig dauerhaft gespeichert werden.');

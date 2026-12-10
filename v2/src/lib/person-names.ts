@@ -52,7 +52,7 @@ export const bundledGivenNameCount=givenNames.length;
 export const bundledFamilyNameCount=familyNames.length;
 
 // One title grammar handles ordinary, abbreviated, chained and glued forms.
-const title = String.raw`(?:Herr(?:n|en)?|Frau|Fräulein|Familie|Patient(?:in|en)?|Pat\.|Hr\.?|Fr\.?|Dr\.|Prof\.|PD|OA\.?|OÄ\.?)`;
+const title = String.raw`(?:Herr(?:n|en)?|Frau|Fräulein|Familie|Patient(?:in|en)?|Pat\.|Hr\.?|Fr\.?|Dr\.|Prof\.|PD|OA\.?|OÄ\.?|Sr\.|Sra\.|Señor(?:a)?|Mr\.|Mrs\.|Ms\.|Monsieur|Madame)`;
 const separator = String.raw`(?:${horizontal}*:${horizontal}*|${horizontal}+|(?=\p{Lu}))`;
 const academicTitle = String.raw`(?:Dr\.|Prof\.|PD|med\.|dent\.|OA\.?|OÄ\.?)`;
 const salutation = new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}_])(?=(${title}${separator}(?:${academicTitle}${horizontal}*)*)(${namePart})(?:(${horizontal}+)(${namePart}))?)`, 'gu');

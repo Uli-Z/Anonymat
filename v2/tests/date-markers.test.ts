@@ -49,3 +49,18 @@ describe('standalone month recognition and marked dates',()=>{
     expect(result.text).toBe('[DATE_001]');
   });
 });
+
+describe('individual date restoration choices (#26)',()=>{
+  it('keeps known and marked derived dates automatic, leaves independent dates unchanged, and allows opting out',()=>{
+    const result=mask('10.12.2024');
+    const reply='[21.01.2025]; [22.01.2025]; 15.06.2026';
+    const restore=(disabled:string[]=[])=>restoreForReview(reply,result.mapping,result.dates.map(x=>x.shiftedIso),result.partialDates,42,'locale',true,'square',disabled);
+    const initial=restore();
+    expect(initial.text).toBe('10.12.2024; 11.12.2024; 15.06.2026');
+    expect(initial.dateChoices).toHaveLength(2);
+    const changed=restore([initial.dateChoices[1].key]);
+    expect(changed.text).toBe('10.12.2024; [22.01.2025]; 15.06.2026');
+    expect(changed.dateChoices.map(x=>x.enabled)).toEqual([true,false]);
+    expect(restore().text).toBe(initial.text);
+  });
+});

@@ -13,7 +13,8 @@
   import type { AnalysisMessage, AnalysisRequest, RestoreScreenRequest } from './lib/analysis-protocol';
   import ScanWorker from './workers/analysis.worker?worker&inline';
   import { remapFindings } from './lib/marks';
-  import { splitForPreview, type MaskedResult } from './lib/replace';
+  import { splitForPreview, presentMarkers, type MaskedResult } from './lib/replace';
+  import {chooseMarker,markerCollides,MARKER_PAIRS,type MarkerChoice,type MarkerStyle} from './lib/date-markers';
   import { restoreForReview } from './lib/restore-for-review';
   import type { RestorationSpan } from './lib/restoration-spans';
   import { splitFullName } from './lib/overrides';
@@ -172,7 +173,9 @@
     try{localStorage.setItem('anonymat-english-date-order-v1',numericOrder);}catch{/* Session preference remains usable. */}
   }
   // Keep the inverse data from the last export even if the draft or offset changes.
-  let exportSnapshot = $state<{mapping:MappingEntry[]; shiftedDates:string[]; partialDates:ShiftedPartial[]; offset:number}|null>(null);
+  let exportSnapshot = $state<{mapping:MappingEntry[]; shiftedDates:string[]; partialDates:ShiftedPartial[]; offset:number; original:string; markerStyle:MarkerStyle; numericOrder:NumericDateOrder}|null>(null);
+  let markerChoice=$state<MarkerChoice>('auto');
+  let markerStyle=$derived(chooseMarker(source,markerChoice));
   let editingReplacement = $state<string | null>(null);
   let replacementDraft = $state('');
   let replacementError = $state('');
@@ -574,12 +577,17 @@
     analysisVersion++;
   }
   let hasDateOverride = $derived(Object.values(replacementRules).some(rule=>rule.mode==='shift-date'));
-  let preview = $derived(splitForPreview(prepared.text,prepared.reviewSpans,prepared.replacementSpans));
+  let presented=$derived(presentMarkers(prepared,markerStyle,source));
+  let preview = $derived(splitForPreview(presented.text,presented.reviewSpans,presented.replacementSpans));
+  let disabledDateChoices=$state<string[]>([]);
+  function toggleDateChoice(key:string,enabled:boolean):void{
+    disabledDateChoices=enabled?disabledDateChoices.filter(item=>item!==key):[...disabledDateChoices,key];
+  }
   let restored = $derived(restoreForReview(
-    reply,exportSnapshot?.mapping ?? prepared.mapping,
+    reply,exportSnapshot?.mapping ?? presented.mapping,
     exportSnapshot?.shiftedDates ?? prepared.dates.map(date=>date.shiftedIso),
     exportSnapshot?.partialDates ?? prepared.partialDates,
-    exportSnapshot?.offset ?? dateOffset,numericOrder,true
+    exportSnapshot?.offset ?? dateOffset,exportSnapshot?.numericOrder??numericOrder,true,exportSnapshot?.markerStyle??markerStyle,disabledDateChoices
   ));
   let restoreReviewSpans=$state<RestorationSpan[]>([]);
   let restoreReviewStatus=$state<'idle'|'checking'|'done'|'error'>('idle');
@@ -591,7 +599,8 @@
     const request:RestoreScreenRequest={
       type:'screen-restoration',id:++restoreReviewJob,text:restored.text,
       restored:$state.snapshot(restored.restoredSpans),issues:$state.snapshot(restored.issueSpans),
-      numericOrder:numericOrder,enabledKinds:$state.snapshot(enabledKinds),
+      numericOrder:exportSnapshot?.numericOrder??numericOrder,enabledKinds:$state.snapshot(enabledKinds),
+      original:exportSnapshot?.original??source,markerStyle:exportSnapshot?.markerStyle??markerStyle,
       learned:consentState==='on'?$state.snapshot(learnedRules):[]
     };
     restoreReviewSpans=request.issues;
@@ -646,6 +655,7 @@
     resultVisible = false;
     workflowStep = 1;
     reply = '';
+    disabledDateChoices=[];
     menu = null;
     quickAction = null;
     selectionReplacementMode = 'default';
@@ -943,6 +953,7 @@
     analysisError = '';
     dateOffset = randomDateOffset();
     exportSnapshot = null;
+    markerChoice='auto';
     resultVisible = false;
     void goToStep(1);
     findingsDialog?.close();
@@ -954,6 +965,7 @@
     selectedRange = {from: 0, to: 0};
     quickAction = null;
     reply = '';
+    disabledDateChoices=[];
     notice = '';
     menu = null;
   }
@@ -965,14 +977,14 @@
       return;
     }
     const snapshot={
-      mapping:prepared.mapping.map(item=>({...item})),
+      mapping:presented.mapping.map(item=>({...item})),
       shiftedDates:prepared.dates.map(item=>item.shiftedIso),
       partialDates:prepared.partialDates.map(item=>({...item})),
-      offset:dateOffset
+      offset:dateOffset,original:source,markerStyle,numericOrder
     };
     const job=latestJob;
     clearMaskedCopyFeedback();
-    const success=await copy(clipboardText(prepared.text,includeAIInstructions,instructionModes(prepared)),'Pseudonymisierter Text',false);
+    const success=await copy(clipboardText(presented.text,includeAIInstructions,instructionModes(presented),markerStyle),'Pseudonymisierter Text',false);
     if(success)exportSnapshot=snapshot;
     if(job!==latestJob)return;
     maskedCopyFeedback=success?'success':'error';
@@ -1186,9 +1198,20 @@
             {/if}
           </div>
         </div>
+        <div class="marker-copy-controls" style="display:flex;flex-wrap:wrap;gap:.45rem;align-items:end;justify-content:flex-end">
+          <label style="display:grid;gap:.15rem;font-size:.8rem">
+            {t("Markierungsart")}
+            <select aria-label={t("Markierungsart")} bind:value={markerChoice} onchange={clearMaskedCopyFeedback} disabled={!resultVisible||isAnalyzing}>
+              <option value="auto">{t("Automatisch")} ({MARKER_PAIRS[markerStyle].join(" … ")||t("Ohne Klammern")})</option>
+              {#each Object.entries(MARKER_PAIRS) as [style,pair]}
+                <option value={style}>{style==="none"?t("Ohne Klammern"):pair.join(" … ")}</option>
+              {/each}
+            </select>
+          </label>
         <button class="primary-button output-copy-button" class:copy-success={maskedCopyFeedback==='success'} type="button" aria-label={t("Text kopieren")} onclick={copyMasked} disabled={!resultVisible || !source.trim() || isAnalyzing || !!analysisError}>
           <span aria-hidden="true">{maskedCopyFeedback==='success'?'✓':'⧉'}</span> {maskedCopyFeedback==='success'?t("Kopiert!"):t("Text kopieren")}
         </button>
+        </div>
       </div>
       <div class="preview" aria-live="polite">
         {#if !resultVisible}
@@ -1215,6 +1238,11 @@
         {/if}
       </div>
       <div class="result-notices">
+      {#if resultVisible && markerStyle==="none"}
+        <p class="inline-warning">{t("Ohne Klammern sind neue verschobene Daten nicht eindeutig erkennbar. Unbekannte Angaben bleiben zur Prüfung stehen.")}</p>
+      {:else if resultVisible && markerCollides(source,markerStyle)}
+        <p class="inline-warning">{t("Diese Markierungsart kommt bereits im Original vor. Automatische Auswahl wird empfohlen.")}</p>
+      {/if}
       {#if resultVisible && pending.length}
         <div class="proposal-review-banner" role="status">
           <div class="proposal-review-copy">
@@ -1270,6 +1298,17 @@
           {:else if restoreReviewStatus==='done'}
             <p class="settings-note" role="status">{t("Keine weiteren Auffälligkeiten erkannt. Bitte den Text trotzdem prüfen.")}</p>
           {/if}
+        {/if}
+        {#if reply.trim() && restored.dateChoices.length}
+          <details open>
+            <summary>{t("Datumsrückverschiebungen")} ({restored.dateChoices.length})</summary>
+            {#each restored.dateChoices as choice (choice.key)}
+              <label class="settings-note" style="display:flex;align-items:center;gap:.5rem;padding:.3rem 0">
+                <input type="checkbox" checked={choice.enabled} onchange={(event)=>toggleDateChoice(choice.key,event.currentTarget.checked)} />
+                <span>{choice.original} → {choice.restored}</span>
+              </label>
+            {/each}
+          </details>
         {/if}
         {#if reply.trim() && restored.warnings.length}
           <div class="inline-warning">{restored.warnings.map(message=>translateDiagnostic(language,message)).join(' ')}</div>
@@ -1568,7 +1607,7 @@
         <h3 id="settings-ai">{t("KI-Hinweis")}</h3>
         <label class="settings-toggle">
           <input type="checkbox" checked={includeAIInstructions} disabled={!aiPreferenceReady||aiPreferenceSaving} onchange={event=>void changeAIInstructions(event.currentTarget.checked)}/>
-          <span><strong>{t("Englische KI-Anweisung beim Kopieren voranstellen")}</strong><small>{t("Standardmäßig deaktiviert. Fügt dem kopierten Text eine englische Anweisung zum Umgang mit Pseudonymen und verschobenen Daten hinzu.")}</small></span>
+          <span><strong>{t("KI-Hinweise beim Kopieren hinzufügen")}</strong><small>{t("Ergänzt vor dem Text passende Hinweise für die KI, abhängig von den verwendeten Ersetzungen und Markierungen. Standardmäßig aus.")}</small></span>
         </label>
         {#if aiPreferenceSaving}<p class="settings-note" role="status">{t("Wird gespeichert…")}</p>{/if}
         {#if aiPreferenceStorageError}
@@ -1577,7 +1616,7 @@
         {#if includeAIInstructions}
           <details class="settings-details">
             <summary>{t("KI-Anweisung anzeigen")}</summary>
-            <p lang="en" style="white-space:pre-wrap">{buildAIInstructions(instructionModes(prepared))}</p>
+            <p lang="en" style="white-space:pre-wrap">{buildAIInstructions(instructionModes(presented),markerStyle)}</p>
           </details>
         {/if}
       </section>

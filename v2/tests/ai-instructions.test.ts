@@ -12,7 +12,7 @@ describe('modular optional AI instructions',()=>{
     const source='Frau [PERSON_001], [09.04.2026]\n';
     const modes={...empty,placeholders:true,fullDates:true};
     expect(clipboardText(source,false,modes)).toBe(source);
-    expect(clipboardText(source,true,modes)).toBe(buildAIInstructions(modes)+'\n\n---\n\n'+source);
+    expect(clipboardText(source,true,modes)).toContain(buildAIInstructions(modes)+'\n\n--- BEGIN PSEUDONYMIZED TEXT ---\n\n'+source+'\n\n--- END PSEUDONYMIZED TEXT ---');
   });
   it('includes only the modules actually used, with English instructions',()=>{
     const source='Frau Müller, am 10.03.2026';
