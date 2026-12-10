@@ -67,12 +67,19 @@ function pick(
     : family==='city'?cities:streets;
   if(!values.length)return null;
   const assigned=assignments.get(key);
-  if(assigned!==undefined && (!script||nameScript(assigned)===script))return assigned;
+  
+  // A dictionary entry may itself be a compound. Avoid retaining any
+  // identifying source component, including hyphen/apostrophe-separated ones.
+  const nameParts=(value:string)=>fold(value).split(/[^\p{L}\p{M}]+/u).filter(Boolean);
+  const originalParts=new Set(nameParts(original));
+  const safeName=(choice:string)=>!script || nameParts(choice).every(part=>
+    !originalParts.has(part) && !presentInSource(source.normalize('NFC'),part));
+  if(assigned!==undefined && (!script||nameScript(assigned)===script) && safeName(assigned))return assigned;
   const start=hash(seed,key)%values.length;
   const occupied=new Set([...assignments.values()].map(fold));
   for(let i=0;i<values.length;i++){
     const choice=values[(start+i)%values.length];
-    if(fold(choice)===fold(original)||occupied.has(fold(choice))||presentInSource(source,choice))continue;
+    if(fold(choice)===fold(original)||occupied.has(fold(choice))||presentInSource(source,choice)||!safeName(choice))continue;
     assignments.set(key,choice);
     return choice;
   }
@@ -118,20 +125,27 @@ export function syntheticReplacement(
     const number=1+(hash(seed,'house:'+fold(original))%199);
     return street+' '+number+match[3];
   }
-  // A name can be a contextual surname alone, or a full first/last name.
+  // Preserve only standalone, interior particles; never copy a name component
+  // merely because another component is a particle.
   const names=original.trim().split(/\s+/u);
   if(!names.length || !names.every(name=>/^\p{L}[\p{L}\p{M}'’-]*$/u.test(name)))return null;
+  const particles=new Set(['von','van','de','zu','der','den','del','della','di','da','dos','das','du','la','le','ten','ter']);
+  const isParticle=(name:string)=>particles.has(fold(name));
+  if(isParticle(names[0]) || isParticle(names.at(-1)!))return null;
   if(names.length===1){
     return knownGiven.has(fold(names[0]))
       ?firstname(names[0],seed,source,assignments)
       :surname(names[0],seed,source,assignments);
   }
-  const first=firstname(names[0],seed,source,assignments);
-  const last=surname(names.at(-1)!,seed,source,assignments);
-  if(!first||!last)return null;
-  if(names.length===2)return first+' '+last;
-  const middle=names.slice(1,-1);
-  if(middle.some(part=>/^(von|van|de|zu)$/iu.test(part)))return first+' '+middle.join(' ')+' '+last;
-  const inner=middle.map(name=>firstname(name,seed,source,assignments));
-  return inner.some(name=>!name)?null:[first,...inner,last].join(' ');
+  let familyPart=false;
+  const aliases=names.map((name,index)=>{
+    if(index>0 && index<names.length-1 && isParticle(name)){
+      familyPart=true;
+      return name;
+    }
+    return familyPart || index===names.length-1
+      ?surname(name,seed,source,assignments)
+      :firstname(name,seed,source,assignments);
+  });
+  return aliases.some(name=>!name)?null:aliases.join(' ');
 }
