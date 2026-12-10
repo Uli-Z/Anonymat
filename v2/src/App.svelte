@@ -579,11 +579,15 @@
   let hasDateOverride = $derived(Object.values(replacementRules).some(rule=>rule.mode==='shift-date'));
   let presented=$derived(presentMarkers(prepared,markerStyle,source));
   let preview = $derived(splitForPreview(presented.text,presented.reviewSpans,presented.replacementSpans));
+  let disabledDateChoices=$state<string[]>([]);
+  function toggleDateChoice(key:string,enabled:boolean):void{
+    disabledDateChoices=enabled?disabledDateChoices.filter(item=>item!==key):[...disabledDateChoices,key];
+  }
   let restored = $derived(restoreForReview(
     reply,exportSnapshot?.mapping ?? presented.mapping,
     exportSnapshot?.shiftedDates ?? prepared.dates.map(date=>date.shiftedIso),
     exportSnapshot?.partialDates ?? prepared.partialDates,
-    exportSnapshot?.offset ?? dateOffset,exportSnapshot?.numericOrder??numericOrder,true,exportSnapshot?.markerStyle??markerStyle
+    exportSnapshot?.offset ?? dateOffset,exportSnapshot?.numericOrder??numericOrder,true,exportSnapshot?.markerStyle??markerStyle,disabledDateChoices
   ));
   let restoreReviewSpans=$state<RestorationSpan[]>([]);
   let restoreReviewStatus=$state<'idle'|'checking'|'done'|'error'>('idle');
@@ -651,6 +655,7 @@
     resultVisible = false;
     workflowStep = 1;
     reply = '';
+    disabledDateChoices=[];
     menu = null;
     quickAction = null;
     selectionReplacementMode = 'default';
@@ -960,6 +965,7 @@
     selectedRange = {from: 0, to: 0};
     quickAction = null;
     reply = '';
+    disabledDateChoices=[];
     notice = '';
     menu = null;
   }
@@ -1292,6 +1298,17 @@
           {:else if restoreReviewStatus==='done'}
             <p class="settings-note" role="status">{t("Keine weiteren Auffälligkeiten erkannt. Bitte den Text trotzdem prüfen.")}</p>
           {/if}
+        {/if}
+        {#if reply.trim() && restored.dateChoices.length}
+          <details open>
+            <summary>{t("Datumsrückverschiebungen")} ({restored.dateChoices.length})</summary>
+            {#each restored.dateChoices as choice (choice.key)}
+              <label class="settings-note" style="display:flex;align-items:center;gap:.5rem;padding:.3rem 0">
+                <input type="checkbox" checked={choice.enabled} onchange={(event)=>toggleDateChoice(choice.key,event.currentTarget.checked)} />
+                <span>{choice.original} → {choice.restored}</span>
+              </label>
+            {/each}
+          </details>
         {/if}
         {#if reply.trim() && restored.warnings.length}
           <div class="inline-warning">{restored.warnings.map(message=>translateDiagnostic(language,message)).join(' ')}</div>
