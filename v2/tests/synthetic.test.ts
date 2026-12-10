@@ -120,3 +120,33 @@ describe('synthetic pseudonyms from bundled lexica',()=>{
     expect(new Set(aliases.values()).size).toBe(4);
   });
 });
+
+describe('compound name privacy (#25)',()=>{
+  it.each([
+    ['Anna von Falkenstein Müller',['Anna','Falkenstein','Müller'],'von'],
+    ['Anna van der Meer Janssen',['Anna','Meer','Janssen'],'van der'],
+    ['Anna de la Cruz García',['Anna','Cruz','García'],'de la'],
+    ['Anna-Maria von Falkenstein-Müller',['Anna','Maria','Falkenstein','Müller'],'von'],
+    ['Anna Maria Müller',['Anna','Maria','Müller'],null],
+  ] as const)('masks every identifying component of %s and round-trips',(name,parts,particle)=>{
+    const source='Patientin: '+name+'.';
+    const result=maskText(source,hits(source,[{value:name,kind:'PERSON'}]),{},
+      {defaultReplacementMode:'synthetic',syntheticSeed:seed});
+    const alias=result.mapping[0].token;
+    for(const part of parts){
+      expect(alias.normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}]+/u))
+        .not.toContain(part.toLowerCase());
+    }
+    expect(alias).not.toMatch(/^\[/);
+    if(particle)expect(alias).toContain(' '+particle+' ');
+    expect(restoreText(result.text,result.mapping).text).toBe(source);
+  });
+  it('falls back for ambiguous boundary particles and unsupported components',()=>{
+    for(const name of ['van Meer','Anna von','Anna von Αλέξανδρος']){
+      const result=maskText(name,hits(name,[{value:name,kind:'PERSON'}]),{},
+        {defaultReplacementMode:'synthetic',syntheticSeed:seed});
+      expect(result.mapping[0].token).toBe('[PERSON_001]');
+      expect(restoreText(result.text,result.mapping).text).toBe(name);
+    }
+  });
+});
