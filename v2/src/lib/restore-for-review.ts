@@ -28,8 +28,9 @@ export function restoreForReview(reply:string,mapping:readonly MappingEntry[],sh
     return result;
   }
   const full=collect(observe=>restoreShiftedDates(reply,shiftedDates,offset,{numericOrder,requireDerivedMarkers,markerStyle,
-    restoreDerivedDates:requireDerivedMarkers?partialDates.some(entry=>!entry.period):partialDates.length>0},observe));
+    limitUnmarkedYears:true,restoreDerivedDates:requireDerivedMarkers?partialDates.some(entry=>!entry.period):partialDates.length>0},observe));
   const partial=collect(observe=>restoreShiftedPartialDates(reply,partialDates,{numericOrder,offsetDays:offset,shiftedFullDates:shiftedDates,requireDerivedMarkers,markerStyle},observe));
+  const dateChanges=new Set(candidates);
   const tokens=collect(observe=>restoreText(reply,mapping,observe));
   const literalMarkers=new Set(markedExpressions(original??'',markerStyle).map(span=>span.text));
   const changes:RestorationChange[]=[];
@@ -48,5 +49,5 @@ export function restoreForReview(reply:string,mapping:readonly MappingEntry[],sh
     text+=change.value;
     pos=change.end;
   }
-  return {...tokens,text:text+reply.slice(pos),changes,restoredSpans,issueSpans,warnings:[...partial.warnings,...full.warnings]};
+  return {...tokens,hasDerivedDate:changes.some(change=>change.status==='derived'&&dateChanges.has(change)),text:text+reply.slice(pos),changes,restoredSpans,issueSpans,warnings:[...partial.warnings,...full.warnings]};
 }

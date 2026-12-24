@@ -49,7 +49,7 @@ describe('partial date recognition and safety',()=>{
     expect(scanPartialDates('10. und 2026')).toEqual([]);
   });
   it('never detects bare decimal values, ratios, years or laboratory measurements',()=>{
-    for(const source of ['Hb 10.03 mg/dl','BD 120/80','10.03','10/03','2026','pH 7.45']){
+    for(const source of ['Hb 10.03 mg/dl','BD 120/80','31.04','10/03','2026','pH 7.45']){
       expect(scanPartialDates(source)).toEqual([]);
     }
     expect(detectPII('BD 120/80 und Hb 10.03 mg/dl')).toEqual([]);

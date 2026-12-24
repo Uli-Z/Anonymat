@@ -593,11 +593,15 @@
   let preview = $derived(splitForPreview(presented.text,presented.reviewSpans,presented.replacementSpans));
   let activeSnapshot=$derived(replySnapshot??exportSnapshot);
   let replyMapping=$derived(activeSnapshot?.mapping ?? presented.mapping);
+  let includeUnmarkedDates=$state(true);
+  let hasExactDates=$derived(activeSnapshot
+    ? activeSnapshot.shiftedDates.length>0 || activeSnapshot.partialDates.some(entry=>!entry.period)
+    : prepared.dates.length>0 || prepared.partialDates.some(entry=>!entry.period));
   let restored = $derived(restoreForReview(
     reply,replyMapping,
     activeSnapshot?.shiftedDates ?? prepared.dates.map(date=>date.shiftedIso),
     activeSnapshot?.partialDates ?? prepared.partialDates,
-    activeSnapshot?.offset ?? dateOffset,activeSnapshot?.numericOrder??numericOrder,true,activeSnapshot?.markerStyle??markerStyle,activeSnapshot?.original??source
+    activeSnapshot?.offset ?? dateOffset,activeSnapshot?.numericOrder??numericOrder,!includeUnmarkedDates||!hasExactDates,activeSnapshot?.markerStyle??markerStyle,activeSnapshot?.original??source
   ));
   let restoreReviewSpans=$state<RestorationSpan[]>([]);
   let screenedResult=$state.raw<typeof restored|null>(null);
@@ -1008,6 +1012,7 @@
     analysisError = '';
     dateOffset = randomDateOffset();
     exportSnapshot = null;
+    includeUnmarkedDates = true;
     replySnapshot = null;
     markerChoice='auto';
     resultVisible = false;
@@ -1363,6 +1368,13 @@
           <button class="secondary-button" type="button" disabled={!correctedText.trim()} onclick={() => copy(correctedText, 'Wiederhergestellter Text')}>⧉ {t('Kopieren')}</button>
         </div>
         <div class="restore-preview">{#if reply.trim()}{@render markedText(false)}{:else}<span class="preview-empty">{t("Die Rückübersetzung wird hier angezeigt.")}</span>{/if}</div>
+        {#if reply.trim() && hasExactDates}
+          <label class="settings-note"><input type="checkbox" bind:checked={includeUnmarkedDates} />
+            {t("Neue Daten auch ohne Markierung zurückverschieben")}</label>
+          {#if restored.hasDerivedDate}
+            <div class="inline-warning">{t("Bitte abgeleitete Daten prüfen. Unabhängige Termine können mitverschoben worden sein.")}</div>
+          {/if}
+        {/if}
         {#if replySnapshot && exportSnapshot && replySnapshot!==exportSnapshot}
           <div class="inline-warning restoration-export-notice">
             <span>{t("Für diese KI-Antwort gilt eine frühere Zuordnung.")}</span>

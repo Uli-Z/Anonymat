@@ -9,7 +9,7 @@ import {dateMarkerSpan,hasDateMarker,type MarkerStyle} from './date-markers';
  * Other incomplete expressions still use reversible tokens.
  */
 import { isClinicalMeasurement, isClinicalTerm } from './clinical-context';
-import {isEnglishDateContext,resolveNumericDateOrder,usesLocalePolicy,type FixedDateOrder} from './date-locale';
+import {dateContext,resolveNumericDateOrder,usesLocalePolicy,type FixedDateOrder} from './date-locale';
 import {
   MONTHS, SHORT_MONTHS, scanDates, shiftIsoDay, calendarDayDifference,
   type DateLanguage, type NumericDateOrder
@@ -80,14 +80,18 @@ function daysInMonth(month:number,year:number):number{
 function validMonthDay(day:number,month:number):boolean{
   return Number.isInteger(day)&&Number.isInteger(month)&&month>=1&&month<=12&&day>=1&&day<=daysInMonth(month,2024);
 }
-function numericContext(source:string,index:number,body:string,style:MarkerStyle='square'):boolean{
+function atLineStart(source:string,index:number):boolean{
+  while(index>0 && /[ \t\u00a0]/u.test(source[index-1]))index--;
+  return index===0 || /[\r\n]/u.test(source[index-1]);
+}
+function numericContext(source:string,index:number,body:string,englishContext:boolean,style:MarkerStyle='square'):boolean{
   // Plain 10.03 could be a decimal value; require a calendar cue.
   if(hasDateMarker(source,index,index+body.length,style))return true;
-  if(body.endsWith('.') && body.includes('.'))return true;
+  if(body.endsWith('.') && (!englishContext || atLineStart(source,index) || body.includes('/')))return true;
   return /(?:\bam|\bvom|\bzum|\bseit|\bbis|\bab|\bon|\ble|\bel|\bdu|\bau|\bdesde|\bhasta)\s*$/iu.test(source.slice(Math.max(0,index-15),index));
 }
 function getParsed(
-  source:string,kind:typeof scanners[number]['kind'],full:string,start:number,options:PartialDateOptions,resolvedOrder:FixedDateOrder,knownDayMonths:ReadonlySet<string>,englishContext:boolean
+  source:string,kind:typeof scanners[number]['kind'],full:string,start:number,options:PartialDateOptions,resolvedOrder:FixedDateOrder,knownDayMonths:ReadonlySet<string>,englishContext:boolean,germanContext:boolean
 ):PartialMatch|null{
   const base={start,end:start+full.length,text:full,language:'de' as DateLanguage,
     style:'day-first' as PartialStyle,month:0};
@@ -107,8 +111,15 @@ function getParsed(
   }
   if(kind==='numeric-day'){
     const p=/^(\d{1,2})([./])(\d{1,2})(\.)?$/.exec(full);
-    if(!p||!numericContext(source,start,full,options.markerStyle))return null;
+    if(!p)return null;
     const [,a,sep,b,dot]=p;
+    if(!numericContext(source,start,full,englishContext,options.markerStyle)){
+      // Bare dd.mm also occurs in timelines and German prose. Keep
+      // decimals, units, version strings and impossible dates out.
+      if(sep!=='.'||a.length!==2||b.length!==2||!validMonthDay(+a,+b))return null;
+      if(!germanContext && !atLineStart(source,start))return null;
+      if(/[+−.,/]/u.test(source[start-1]??'') || /^[ \t]*(?:%|€|(?:kg|mg|g|ml|cm|mm|EUR|USD|Uhr)\b)/iu.test(source.slice(start+full.length,start+full.length+12)))return null;
+    }
     let order:FixedDateOrder=sep==='.'?'DMY':resolvedOrder;
     if(sep!=='/' && sep!=='.')return null;
     if(sep==='/' && usesLocalePolicy(options.numericOrder)){
@@ -129,8 +140,8 @@ function getParsed(
     const day=order==='MDY'?+b:+a,month=order==='MDY'?+a:+b;
     const result:PartialMatch={...base,style:'numeric',precision:order==='auto'?'ambiguous':'day-month',
       month,day,separator:sep,endDot:!!dot,language:order==='MDY'?'en':'de',
-      padDay:(order==='MDY'?b:a).startsWith('0'),
-      padMonth:(order==='MDY'?a:b).startsWith('0')};
+      padDay:(order==='MDY'?b:a).startsWith('0') || (sep==='.'&&!dot&&a.length===2),
+      padMonth:(order==='MDY'?a:b).startsWith('0') || (sep==='.'&&!dot&&b.length===2)};
     if(order==='auto')result.reason='Zahlenformat Tag/Monat nicht eindeutig';
     else if(!validMonthDay(day,month)){result.precision='ambiguous';result.reason='Ungültiger Tag oder Monat';}
     return result;
@@ -210,7 +221,7 @@ function getParsed(
 export function scanPartialDates(source:string,options:PartialDateOptions={}):PartialMatch[]{
   const full=scanDates(source,{numericOrder:options.numericOrder,shiftedIsos:options.shiftedFullDates});
   // Compute language evidence once per document, not once per candidate.
-  const englishContext=isEnglishDateContext(source);
+  const {english:englishContext,german:germanContext}=dateContext(source);
   const resolvedOrder=options.numericOrder==='locale-us'?(englishContext?'MDY':'DMY'):resolveNumericDateOrder(options.numericOrder,source);
   const knownDayMonths=new Set((options.shiftedPartialDates??[]).map(iso=>iso.slice(5)));
   const protectedSpans=[...full.matches,...full.issues].sort((a,b)=>a.start-b.start);
@@ -237,7 +248,7 @@ export function scanPartialDates(source:string,options:PartialDateOptions={}):Pa
     if(overlapsFull(start,end))continue;
     if(isClinicalTerm(source,start,end))continue;
     if(scanner.kind.startsWith('numeric-') && isClinicalMeasurement(source,start,end))continue;
-    const parsed=getParsed(source,scanner.kind,body,start,options,resolvedOrder,knownDayMonths,englishContext);
+    const parsed=getParsed(source,scanner.kind,body,start,options,resolvedOrder,knownDayMonths,englishContext,germanContext);
     if(parsed)proposals.push(parsed);
   }
   proposals.sort((a,b)=>a.start-b.start||(b.end-b.start)-(a.end-a.start));

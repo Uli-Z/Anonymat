@@ -6,7 +6,7 @@ export type NumericDateOrder='auto'|'DMY'|'MDY'|'locale'|'locale-us';
 export type FixedDateOrder='auto'|'DMY'|'MDY';
 const signals={
   en:'the and was were has have had been being with from into after before during until since then patient transferred transfer admitted admission discharged discharge returned back hospital treatment scheduled appointment on of for his her their he she they is are will would this that which as by january february march may june july august september october november december',
-  de:'der die das den dem des ein eine einer eines und wurde wurden erfolgte nach zurückverlegt verlegung patientin herrn herr frau im am vom zum mit seit bis dann wegen behandlung entlassung aufnahme ist sind war waren nicht für januar februar märz mai juni juli august september oktober november dezember',
+  de:'kontrolle verlauf termin wiedervorstellung nächste geplant untersuchung eingriff befund entlassen verlegt aufgenommen datum der die das den dem des ein eine einer eines und wurde wurden erfolgte nach zurückverlegt verlegung patientin herrn herr frau im am vom zum mit seit bis dann wegen behandlung entlassung aufnahme ist sind war waren nicht für januar februar märz mai juni juli august september oktober november dezember',
   fr:'le la les un une des du de au aux et est était été a ont avec dans après avant depuis puis vers chez transféré transfert transférée hospitalisé hospitalisée retour retourné patient patiente monsieur madame pour son sa ses janvier février mars avril mai juin juillet août septembre octobre novembre décembre',
   es:'el la los las un una unos unas de del al y es fue fueron ha han con después antes desde hasta para por su sus traslado trasladado trasladada ingreso alta paciente hospital señor señora enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'
 } as const;
@@ -17,7 +17,7 @@ for(const lang of Object.keys(signals) as Language[]){
     uniqueSignals.set(word,uniqueSignals.has(word)?null:lang);
   }
 }
-export function isEnglishDateContext(text:string):boolean{
+export function dateContext(text:string){
   const scores={en:0,de:0,fr:0,es:0};
   let cyrillic=0;
   // Stream tokens and use a single lookup per word; avoid a temporary array
@@ -27,7 +27,13 @@ export function isEnglishDateContext(text:string):boolean{
     if(language)scores[language]++;
     else if(/\p{Script=Cyrillic}/u.test(word))cyrillic++;
   }
-  return scores.en>=2 && scores.en>=Math.max(scores.de,scores.fr,scores.es,cyrillic)+2;
+  return {
+    english:scores.en>=2 && scores.en>=Math.max(scores.de,scores.fr,scores.es,cyrillic)+2,
+    german:scores.de>Math.max(scores.en,scores.fr,scores.es,cyrillic)
+  };
+}
+export function isEnglishDateContext(text:string):boolean{
+  return dateContext(text).english;
 }
 export function usesLocalePolicy(order:NumericDateOrder|undefined):boolean{
   return order==='locale'||order==='locale-us';

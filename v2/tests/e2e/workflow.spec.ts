@@ -135,3 +135,22 @@ test('a pasted reply keeps its export mapping and session data does not survive 
   await expect(page.locator('.reply-editor')).toHaveValue('');
   await expect(page.getByText('lokale-korrektur',{exact:true})).toHaveCount(0);
 });
+
+test('unmarked derived dates can be reversed or kept for review',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('anonymat-first-run-ack-v2','accepted'));
+  await page.goto(html);
+  await page.locator('.cm-content').fill('10.12.2025 PDK-Anlage');
+  await page.getByRole('button',{name:'Pseudonymisierten Text prüfen'}).click();
+  const preview=page.locator('.preview');
+  await expect(preview).toContainText('PDK-Anlage');
+  const shifted=(await preview.innerText()).match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/)!;
+  const next=new Date(Date.UTC(+shifted[3],+shifted[2]-1,+shifted[1]+1)).toISOString().slice(0,10);
+  await page.getByRole('button',{name:'KI-Antwort einfügen'}).click();
+  await page.locator('.reply-editor').fill(next);
+  const output=page.locator('.restore-preview');
+  await expect(output.locator('[data-status="derived"]')).toHaveText('2025-12-11');
+  await page.getByRole('checkbox',{name:/Neue Daten auch ohne/}).uncheck();
+  await expect(output.locator('[data-status="review"]')).toHaveText(next);
+  await page.locator('.reply-editor').fill('['+next+']');
+  await expect(output.locator('[data-status="derived"]')).toHaveText('2025-12-11');
+});

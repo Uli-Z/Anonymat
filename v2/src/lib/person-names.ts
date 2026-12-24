@@ -146,6 +146,9 @@ export function scanPersonNames(text:string):NameHit[]{
   }
   for(const match of text.matchAll(salutation)){
     const [,prefix,first,space,second]=match;
+    // A glued title may precede a surname (PDMüller), but the last
+    // letter of an acronym such as PDK-Anlage is not a name initial.
+    if(/[A-ZÄÖÜ]$/u.test(prefix) && /^\p{Lu}-/u.test(first))continue;
     if(blockedName(first))continue;
     const internationalInitial=second && !frequentLast.has(fold(first)) && [...first+second].some(c=>/\p{Lu}/u.test(c) && !/[A-ZÄÖÜ]/u.test(c));
     const compoundGiven=first.includes('-') && second && surnames.has(fold(second));

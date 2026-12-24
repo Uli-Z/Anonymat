@@ -4,7 +4,7 @@ import {dateMarkerSpan,hasDateMarker,type MarkerStyle} from './date-markers';
 export type DateLanguage='de'|'en'|'fr'|'es'|'ru';
 import {resolveNumericDateOrder,usesLocalePolicy,type NumericDateOrder,type FixedDateOrder} from './date-locale';
 export type {NumericDateOrder} from './date-locale';
-export interface DateOptions{numericOrder?:NumericDateOrder;restoreDerivedDates?:boolean;requireDerivedMarkers?:boolean;shiftedIsos?:readonly string[];markerStyle?:MarkerStyle}
+export interface DateOptions{numericOrder?:NumericDateOrder;restoreDerivedDates?:boolean;requireDerivedMarkers?:boolean;limitUnmarkedYears?:boolean;shiftedIsos?:readonly string[];markerStyle?:MarkerStyle}
 interface ResolvedDateOptions extends DateOptions{resolvedOrder:FixedDateOrder;ledger?:ReadonlySet<string>;shortLedger?:ReadonlySet<string>}
 type Style='iso'|'numeric'|'day-first'|'month-first';
 export interface DateMatch{
@@ -270,6 +270,13 @@ export function restoreShiftedDates(
   const scan=scanDates(source,{...options,shiftedIsos});
   const warnings=scan.issues.map(item=>'Datum "'+item.text+'": '+item.reason+'.');
   const knownDates=new Set(shiftedIsos);
+  // Unmarked follow-ups can cross New Year. Distant independent
+  // dates need an explicit marker before applying this document's offset.
+  const nearbyYears=new Set<number>();
+  if(options.limitUnmarkedYears)for(const iso of knownDates){
+    const year=Number(iso.slice(0,4));
+    for(const delta of [-1,0,1])nearbyYears.add(year+delta);
+  }
   const shortDates=new Map<string,Set<string>>();
   for(const iso of knownDates){
     const key=iso.slice(2),group=shortDates.get(key)??new Set<string>();
@@ -291,7 +298,8 @@ export function restoreShiftedDates(
       continue;
     }
     const known=shortMatches.length===1||knownDates.has(match.iso);
-    if(options.requireDerivedMarkers&&!known&&!hasDateMarker(source,match.start,match.end,options.markerStyle)){
+    const distant=nearbyYears.size>0&&!nearbyYears.has(Number(match.iso.slice(0,4)));
+    if((options.requireDerivedMarkers||distant)&&!known&&!hasDateMarker(source,match.start,match.end,options.markerStyle)){
       text+=source.slice(pos,match.start);
       observe?.({start:match.start,end:match.end,outputStart:text.length,outputEnd:text.length+match.text.length,restored:false});
       text+=match.text;

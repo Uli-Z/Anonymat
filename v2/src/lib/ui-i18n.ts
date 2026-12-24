@@ -391,6 +391,8 @@ const ENGLISH:Readonly<Record<string,string>>={
   "Vorschlag übernommen. Bitte das Ergebnis prüfen.": "suggestion accepted. Please review the result.",
   "gespeicherter Begriff. Er wird in zukünftigen Texten automatisch pseudonymisiert.": "stored term. It will be automatically pseudonymized in future texts.",
   "Wiederhergestellt": "Restored",
+  "Neue Daten auch ohne Markierung zurückverschieben": "Shift new dates back even without markers",
+  "Bitte abgeleitete Daten prüfen. Unabhängige Termine können mitverschoben worden sein.": "Check derived dates. Independent appointments may also have shifted.",
   "Abgeleitet": "Derived",
   "Zu prüfen": "Review",
   "Manuell bearbeitet": "Manually edited",
